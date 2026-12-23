@@ -22,12 +22,12 @@ data class Device(
 /** 将目标与实测值分开，允许控制连接和数据连接独立恢复。 */
 data class Snapshot(
     val tracks: List<Track>, val selected: String, val playing: Boolean, val volume: Int,
-    val generation: Int, val online: Boolean, val ageMs: Long, val device: Device?
+    val generation: Int, val online: Boolean, val ageMs: Long, val device: Device?, val scan: ScanStatus
 )
 
 /** 单设备命令邮箱。临界区内只更新不可变快照，不执行文件或网络操作。 */
 @Service
-class Control(private val library: Library) {
+class Control(private val library: Library, private val scanner: MediaScan) {
     private var selected = ""
     private var playing = false
     private var volume = 5
@@ -41,13 +41,14 @@ class Control(private val library: Library) {
     @Synchronized
     fun state(): Snapshot {
         val age = if (device == null) -1L else (System.nanoTime() - lastReport) / 1_000_000
-        return Snapshot(library.tracks, selected, playing, volume, generation, age in 0..5000, age, device)
+        return Snapshot(library.tracks, selected, playing, volume, generation, age in 0..5000, age, device, scanner.status)
     }
 
     /** 切歌或停止使旧数据失效，暂停与调音量保留媒体游标。 */
     @Synchronized
     fun change(action: String, track: String?, value: Int?): Snapshot {
         when (action) {
+            "scan" -> scanner.request()
             "play" -> {
                 if (track == null || library.tracks.none { it.id == track }) reject()
                 selected = track
@@ -104,9 +105,9 @@ class ControlController(private val control: Control) {
 
     /** 管理员发送单条命令。 */
     @PostMapping("/api/control", consumes = ["application/x-www-form-urlencoded"])
-    @Operation(summary = "播放、暂停、继续、停止或调节音量")
+    @Operation(summary = "播放、暂停、继续、停止、调节音量或重扫曲库")
     fun change(
-        @Parameter(description = "play、pause、resume、stop、volume") @RequestParam action: String,
+        @Parameter(description = "play、pause、resume、stop、volume、scan") @RequestParam action: String,
         @Parameter(description = "播放必填，曲目内容标识") @RequestParam(required = false) track: String?,
         @Parameter(description = "调节音量时必填，范围 0–60") @RequestParam(required = false) value: Int?
     ): Snapshot = control.change(action, track, value)

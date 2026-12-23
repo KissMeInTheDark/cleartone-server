@@ -79,6 +79,17 @@ function element(tag, text) {
 
 // 轮询时保留曲目按钮和键盘焦点。曲名始终作为纯文本。
 function renderTracks() {
+  const s = state.scan;
+  const enabled = s && s.state !== "disabled";
+  $("#scan").hidden = !enabled;
+  $("#scan").disabled = busy || s?.state === "running" || s?.state === "pending";
+  const note = !enabled ? t("独立 JAR 模式。请导入定长包后重启。", "Standalone JAR. Restart after importing prepared tracks.")
+    : s.state === "error" ? t("扫描失败，请检查音频目录权限或其他扫描任务。", "Scan failed. Check source permissions or other scan jobs.")
+    : s.state === "protected" ? t("没有找到有效音频，已保留上次曲库。请检查挂载和格式。", "No valid media found. Previous library kept. Check the mount and format.")
+    : s.state === "done" ? t(`新增或更新 ${s.imported} · 复用 ${s.reused} · 失败 ${s.failed} · 保留旧版 ${s.retained}`,
+        `Imported ${s.imported} · Reused ${s.reused} · Failed ${s.failed} · Retained ${s.retained}`)
+    : t("正在扫描并转换音频，完成后自动更新曲库…", "Scanning and converting audio. Tracks will refresh automatically…");
+  if ($("#scan-status").textContent !== note) $("#scan-status").textContent = note;
   const list = $("#tracks");
   $("#empty").hidden = state.tracks.length !== 0;
   $("#count").textContent = state.tracks.length;
@@ -268,6 +279,7 @@ $("#lang").onclick = () => {
 };
 $("#toggle").onclick = () => control(action, action === "play" ? {track: state.selected || state.tracks[0].id} : {});
 $("#stop").onclick = () => control("stop");
+$("#scan").onclick = () => control("scan");
 $("#volume").oninput = event => {
   adjusting = true;
   $("#value").textContent = event.target.value + " / 60";

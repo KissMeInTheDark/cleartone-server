@@ -70,10 +70,13 @@
           </section>
           <p id="notice" role="status"></p>
           <section id="library">
-            <h2><span data-en="Tracks">曲目</span> <small id="count"></small></h2>
+            <div class="library-heading">
+              <h2><span data-en="Tracks">曲目</span> <small id="count"></small></h2>
+              <button type="button" id="scan" hidden data-en="Rescan">重新扫描</button>
+            </div>
             <p id="empty" data-en="No tracks found.">暂无可播放的曲目。</p>
             <ol id="tracks"></ol>
-            <p data-en="Import with tools/prepare.py, then restart the server to rescan.">使用 tools/prepare.py 导入曲目后，重启服务端重新扫描。</p>
+            <p id="scan-status" role="status"></p>
           </section>
         </div>
         <section id="report">

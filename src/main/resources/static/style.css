@@ -78,6 +78,9 @@ output, dd, .duration, .level { font-variant-numeric: tabular-nums; }
 output { min-width: 3.5rem; text-align: right; }
 #notice { padding-inline: .5rem; }
 #library { margin-top: 1.25rem; }
+.library-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; }
+#scan { color: var(--active); background: var(--warm); font-size: .88rem; min-height: 40px; }
+#scan-status { line-height: 1.6; overflow-wrap: anywhere; }
 #tracks { list-style: none; overflow: auto; max-height: 26rem; padding: .45rem; margin: .4rem -.45rem; }
 #tracks button { width: 100%; padding: .75rem; text-align: start; gap: .8rem; }
 #tracks button[aria-current] { color: var(--active); background: var(--warm); }
