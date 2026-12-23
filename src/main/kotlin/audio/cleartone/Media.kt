@@ -25,34 +25,84 @@ data class Track(val id: String, val title: String, val durationMs: Long)
 /** 固定帧文件的启动快照，版本号由全部内容计算。 */
 private class Asset(val path: Path, val attrs: BasicFileAttributes, val track: Track)
 
-/** 启动时索引只读目录，内容相同的文件共用一个标识。 */
+/** 只读索引的快照。扫描器通过原子替换发布，读者只能看到完整版本。 */
+private class Catalog(val stamp: BasicFileAttributes?, val assets: Map<String, Asset>) {
+    val tracks = assets.values.map { it.track }
+}
+
+/** 已转码文件目录与原始媒体源分离。没有配置清单时支持单独运行 JAR 读取定长包。 */
 @Service
 class Library(env: Environment) {
-    private val assets: Map<String, Asset>
+    private val root = Path.of(env.getProperty("CT_MEDIA", "media"))
+    private val index = env.getProperty("CT_INDEX")?.let { Path.of(it) }
+    private val logger = org.slf4j.LoggerFactory.getLogger(Library::class.java)
+    private val idPattern = Regex("[a-f0-9]{64}")
+    private var catalog: Catalog
+
+    /** 由管理请求检查索引是否更新，不在播放线程里做音频探测和转码。 */
     val tracks: List<Track>
+        get() = current().tracks
 
     init {
-        val root = Path.of(env.getProperty("CT_MEDIA", "media"))
-        require(Files.isDirectory(root)) { "媒体目录不存在，请先运行初始化工具" }
-        assets = Files.newDirectoryStream(root, "*.ct").use { paths ->
-            paths.sorted().mapNotNull { path ->
-                val attrs = Files.readAttributes(path, BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
-                if (!attrs.isRegularFile) return@mapNotNull null
-                require(attrs.size() in 120..Int.MAX_VALUE.toLong() && attrs.size() % 120 == 0L) {
-                    "媒体包长度不合法，请使用 prepare.py 重新导入"
-                }
-                val hash = MessageDigest.getInstance("SHA-256")
-                DigestInputStream(Files.newInputStream(path), hash).use { it.transferTo(OutputStream.nullOutputStream()) }
-                val id = HexFormat.of().formatHex(hash.digest())
-                Asset(path, attrs, Track(id, path.fileName.toString().removeSuffix(".ct"), attrs.size() / 120 * 20))
-            }.associateBy { it.track.id }
+        require(Files.isDirectory(root)) { "媒体目录不存在，请先创建或挂载数据卷" }
+        catalog = Catalog(null, if (index == null) standalone() else emptyMap())
+    }
+
+    /** 仅接收常规文件，时长从每包 120 字节、20 ms 推算。 */
+    private fun asset(path: Path, id: String, title: String): Asset {
+        val attrs = Files.readAttributes(path, BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
+        require(attrs.isRegularFile && attrs.size() in 120..Int.MAX_VALUE.toLong() && attrs.size() % 120 == 0L) {
+            "媒体包长度不合法，请重新导入"
         }
-        tracks = assets.values.map { it.track }
+        return Asset(path, attrs, Track(id, title, attrs.size() / 120 * 20))
+    }
+
+    /** 兼容单独的已转码目录，不要求独立 JAR 所在主机安装 FFmpeg。 */
+    private fun standalone(): Map<String, Asset> = Files.newDirectoryStream(root, "*.ct").use { paths ->
+        paths.sorted().filter { Files.isRegularFile(it, LinkOption.NOFOLLOW_LINKS) }.map { path ->
+            val hash = MessageDigest.getInstance("SHA-256")
+            DigestInputStream(Files.newInputStream(path, LinkOption.NOFOLLOW_LINKS), hash).use {
+                it.transferTo(OutputStream.nullOutputStream())
+            }
+            asset(path, HexFormat.of().formatHex(hash.digest()), path.fileName.toString().removeSuffix(".ct"))
+        }.associateBy { it.track.id }
+    }
+
+    /** 只允许不可变的内容地址，标题绝不参与路径拼接。每次仅在索引实际变化时重载。 */
+    @Synchronized
+    private fun current(): Catalog {
+        val manifest = index ?: return catalog
+        try {
+            val stamp = Files.readAttributes(manifest, BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
+            require(stamp.isRegularFile)
+            val old = catalog.stamp
+            if (old != null && old.fileKey() == stamp.fileKey() &&
+                old.lastModifiedTime() == stamp.lastModifiedTime() && old.size() == stamp.size()) return catalog
+            val next = linkedMapOf<String, Asset>()
+            Files.newInputStream(manifest, LinkOption.NOFOLLOW_LINKS).bufferedReader().useLines { lines ->
+                lines.forEach { line ->
+                    val fields = line.split('\t')
+                    require(fields.size == 2 && idPattern.matches(fields[0]) && fields[1].isNotBlank())
+                    val id = fields[0]
+                    next[id] = asset(root.resolve("$id.ct"), id, fields[1])
+                }
+            }
+            catalog = Catalog(stamp, next)
+            logger.info("媒体索引已更新，曲目数={}", next.size)
+        } catch (_: java.nio.file.NoSuchFileException) {
+            // 首次后台扫描未完成时允许空曲库，异常丢失时保留上次可用快照。
+            if (catalog.stamp != null) logger.warn("媒体索引或文件缺失，保留上次快照")
+        } catch (_: java.io.IOException) {
+            logger.warn("无法读取媒体索引，保留上次快照")
+        } catch (_: IllegalArgumentException) {
+            logger.warn("媒体索引格式错误，保留上次快照")
+        }
+        return catalog
     }
 
     /** 仅接收整帧起点的开放区间，拒绝无版本续传，避免位置漂移或混入另一曲目。 */
     fun send(id: String, range: String?, version: String?, response: HttpServletResponse) {
-        val asset = assets[id] ?: run { response.status = 404; return }
+        val asset = current().assets[id] ?: run { response.status = 404; return }
         val size = asset.attrs.size()
         val tag = "\"$id\""
         val from = if (range == null) 0L else {
