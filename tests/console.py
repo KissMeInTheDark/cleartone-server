@@ -57,6 +57,10 @@ def live_console(page: Page):
         expect(page.get_by_role("slider")).to_be_enabled()
         return result
 
+    if initial.get("scan", {}).get("state") == "done":
+        send(button(page, "重新扫描").click, action="scan")
+        expect(button(page, "重新扫描")).to_be_enabled()
+        expect(page.locator("#scan-status")).to_contain_text("复用 1")
     result = send(button(page, "播放 " + track["title"]).click, action="play", track=track["id"])
     assert result["selected"] == track["id"] and result["playing"]
     expect(page.get_by_role("heading", name=track["title"], exact=True)).to_be_visible()

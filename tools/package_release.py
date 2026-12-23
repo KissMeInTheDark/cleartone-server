@@ -43,8 +43,10 @@ def release(root: Path):
                      "tools/prepare.py", "tools/scan.py", "docs/import.md", "docs/import.en.md",
                      "docs/deploy.md", "docs/deploy.en.md"):
             package.write(root / item, item)
-        package.write(root / "docs/deploy.md", "README.md")
-        package.write(root / "docs/deploy.en.md", "README.en.md")
+        for language in ("", ".en"):
+            doc = (root / f"docs/deploy{language}.md").read_text(encoding="utf-8")
+            package.writestr(f"README{language}.md", doc.replace("](deploy", "](docs/deploy")
+                             .replace("](import", "](docs/import"))
     hashes = "".join(f"{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.name}\n"
                      for path in (out / name, archive))
     (out / "SHA256SUMS").write_bytes(hashes.encode("ascii"))
