@@ -1,11 +1,16 @@
-name: Server & console
-on: [push, pull_request, workflow_dispatch]
+name: Server, Compose & Release
+on:
+  push:
+    branches: ['**']
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
-  test:
+  verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
         with:
@@ -14,25 +19,64 @@ jobs:
         with:
           distribution: temurin
           java-version: '25'
-      - name: Test real HTTP and build executable JAR
-        run: ./gradlew --no-daemon test bootJar
-      - name: Test local media importer
-        run: python3 -m unittest discover -s tests -p 'test_*.py' -v
-      - name: Build and start isolated Compose service
+      - name: Verify version and build the executable JAR
         run: |
-          python3 tools/setup.py
-          python3 -c "from pathlib import Path; Path('media/fixture.ct').write_bytes(bytes(9000))"
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then test "$GITHUB_REF_NAME" = "v$(cat VERSION)"; fi
+          ./gradlew --no-daemon test bootJar
+          python3 -m unittest discover -s tests -p 'test_*.py' -v
+          python3 tools/package_release.py
+          (cd dist && sha256sum -c SHA256SUMS)
+      - name: Install from the distribution ZIP only
+        run: |
+          mkdir -p .local/install
+          unzip -q dist/*-compose.zip -d .local/install
+          cd .local/install
+          cmp cleartone.jar ../../dist/cleartone.jar
           docker compose config --quiet
           docker compose up -d --build --wait --wait-timeout 120
-      - name: Verify controls in desktop and mobile layouts
+      - name: Verify automatic setup, read-only import, rescan and persistence
+        run: python3 tests/compose_smoke.py .local/install
+      - name: Verify desktop and mobile controls
         run: |
           python3 -m venv .local/browser
           .local/browser/bin/pip install playwright
           .local/browser/bin/playwright install --with-deps chromium
-          set -a
-          . ./.env
-          set +a
+          CT_ADMIN_KEY=$(cd .local/install && docker compose exec -T server cleartone keys | sed -n 's/^CT_ADMIN_KEY=//p')
+          test -n "$CT_ADMIN_KEY"
+          export CT_ADMIN_KEY
           CT_URL=http://127.0.0.1:8080 .local/browser/bin/python tests/console.py
       - name: Shut down test service
         if: always()
-        run: if test -f .env; then docker compose down; fi
+        run: if test -f .local/install/compose.yaml; then cd .local/install && docker compose down; fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cleartone-server
+          path: |
+            dist/cleartone.jar
+            dist/*-compose.zip
+            dist/SHA256SUMS
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+  release:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: cleartone-server
+          path: dist
+      - name: Publish exactly the validated files
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha256sum -c SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "ClearTone Server $GITHUB_REF_NAME" \
+            --notes '推荐下载 compose.zip 部署包，解压后执行 docker compose up -d --build --wait，再运行 docker compose exec server cleartone keys 查看本机密钥。单独 JAR 含管理页面。完整说明在压缩包和仓库 README 中。 / Download the Compose ZIP for a self-contained deployment. Extract it and follow README.en.md. The standalone JAR includes the web console. Verify SHA256SUMS before use.' \
+            cleartone.jar *-compose.zip SHA256SUMS
