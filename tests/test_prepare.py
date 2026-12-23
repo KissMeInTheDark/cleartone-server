@@ -71,6 +71,18 @@ class ImportTest(unittest.TestCase):
         self.assertEqual(prepare.filename("本地 01"), "本地 01.ct")
 
     @patch("tools.prepare.subprocess.Popen")
+    def test_scan_input(self, popen):
+        """扫描模式使用可回读的文件描述符，禁止编码器访问其他协议。"""
+        process = popen.return_value.__enter__.return_value
+        process.stdout = BytesIO(COMPLETE)
+        process.wait.return_value = 0
+        self.assertEqual(prepare.encode(BytesIO(), BytesIO(), scan=True), 2)
+        cmd = popen.call_args.args[0]
+        self.assertEqual(cmd[cmd.index("-protocol_whitelist") + 1], "fd")
+        self.assertEqual(cmd[cmd.index("-i") + 1], "fd:")
+        self.assertIsNotNone(popen.call_args.kwargs["stderr"])
+
+    @patch("tools.prepare.subprocess.Popen")
     def test_publication(self, popen):
         """只有格式正确且子进程成功时才发布，重跑不能覆盖已有文件。"""
         with tempfile.TemporaryDirectory() as folder:

@@ -1,37 +1,65 @@
 # 导入本地媒体
 
-[English](import.en.md)
+[English](import.en.md) · [部署手册](deploy.md)
 
-## 准备和运行
+## 使用 Compose
 
-在服务端项目根目录执行。需要 Python 3.10 或更高版本，以及可从命令行调用且已启用 libopus 的 FFmpeg。只导入你有权使用的本地文件。项目不提供示例音源。
+把有权使用的普通音频文件放入宿主机的 `./audio`。也可在 `.env` 中设置 `CT_AUDIO_DIR` 指向已有的本地目录，变更挂载配置后执行 `docker compose up -d` 重新创建服务。以下目录只展示命名方式，仓库不包含音源。
 
-~~~sh
-python tools/prepare.py INPUT
-python tools/prepare.py INPUT --title "自定义标题"
+~~~text
+audio/
+├── 读书/
+│   ├── 第一章.m4a
+│   └── 第二章.flac
+└── 讲座/
+    └── 第一章.mp3
 ~~~
 
-将 `INPUT` 替换为现有文件路径，以上两种命令任选其一。脚本读取第一条音轨。输入可以是 WAV、FLAC、MP3、Ogg、AAC 或可顺序读取的 MP4/M4A。部分容器需要回读，管道输入无法处理这类文件，遇到此情况请使用本地 WAV 或 FLAC 文件。
+Compose 将源目录只读挂载到 `/source`，输出和增量缓存全部写入 `/data` 命名卷。容器以非 root 用户运行，需能遍历源目录、读取文件并写入数据卷。只使用本地存储，不使用网络挂载或指向其他目录的链接。
 
-脚本打开普通文件后只向 FFmpeg 提供标准输入，限制输入协议为 `pipe`，并限制可用解封装器。URL、UNC 路径和播放列表不受支持。请将文件放在本地磁盘上，勿使用网络挂载目录。[FFmpeg 协议选项](https://ffmpeg.org/ffmpeg-protocols.html#Protocol-Options)和[容器选项](https://ffmpeg.org/ffmpeg-formats.html#Format-Options)说明了输入限制的作用。
+服务启动时自动递归扫描。首次可使用空目录。添加、修改或删除文件后执行以下命令，无需重启服务器。
 
-## 文件名和发布
+~~~sh
+docker compose exec server cleartone scan
+~~~
 
-- 输出为当前目录下的 `media/<标题>.ct`。默认标题是输入文件名去掉最后一段扩展名，也可用 `--title` 指定。脚本固定写入 `media`，不读取 `CT_MEDIA`。服务端需指向同一目录。
-- 标题长度为 1 到 180 个 UTF-8 字节。禁止首尾空白、首尾句点、保留设备名、控制字符、格式控制字符和 `< > : " / \ | ? *`。
-- 转码成功且包校验通过后，工具用同目录硬链接一次性发布新文件。文件系统必须支持硬链接。已有标题不会被覆盖，失败会清理临时文件。原始文件保持不变。
-- 导入后重启服务端以刷新媒体索引。字节内容完全相同的文件共用一个内容标识，修改标题不会改变这个标识。
+标题取相对路径并去掉最后一段扩展名，例如 `读书/第一章` 和 `讲座/第一章`。控制字符会替换为空格。相同成品只显示一条，按相对路径排序选择第一个标题。标题会显示给管理员，请避免在文件或目录名中写入隐私信息。
 
-## 格式和时长
+## 重扫和故障处理
 
-编码器输出 24 kHz 单声道 Opus，固定码率 48 kbit/s，每包 20 ms。脚本流式重组 Ogg 包，去掉 `OpusHead` 和 `OpusTags`，逐包检查长度为 120 字节。输出至少包含一包，单个文件上限为 2 147 483 647 字节。[FFmpeg 的 libopus 参数](https://ffmpeg.org/ffmpeg-codecs.html#libopus)说明了这些编码选项。
+- 首次扫描要逐个转码，大型目录可能耗时较长。以后按源文件和成品的身份、大小、修改及状态变更时间复用。无变化时不改写索引。
+- `imported` 是本次处理成功的文件数，`reused` 是复用数，`tracks` 是扫描得到的去重条数。`skipped` 包括不支持的文件。日志只输出统计和错误类别。
+- `failed` 表示有文件处理失败。`io` 通常与文件权限或存储有关，`invalid_or_changed` 表示格式、转码或文件变动问题。若旧成品仍有效则沿用，并计入 `retained`。修复后可直接重扫。
+- `busy` 表示另一个扫描进程持有锁。源目录缺失、遍历出错或索引替换失败时，旧列表仍然可用。新索引通过同目录原子替换发布。
+- 删除源文件后，下次扫描会从列表移除对应条目。历史成品保留在数据卷，占用空间不会自动回收。空目录遇到已有非空列表时会显示 `protected=1`，避免意外清空。只有确认源目录确实已清空并希望清空列表时才执行以下命令。文件处理失败时，空列表仍受保护。
 
-服务端按完整包数乘以 20 ms 计算时长。裸包未保存 Ogg 的起始预跳过值和末尾裁剪位置。编码器延迟和尾帧填充会保留，播放时长可能略长于原始文件，不适合要求逐样本无缝衔接的场景。相关时序见 [RFC 7845 第 4 节](https://www.rfc-editor.org/rfc/rfc7845.html#section-4)。
+~~~sh
+docker compose exec server cleartone scan --allow-empty
+~~~
+
+## 格式与存储
+
+支持 WAV、FLAC、MP3、M4A、MP4、AAC、Ogg、Opus 和已有的 `.ct`。转码只读取第一条音轨，扫描器向 FFmpeg 传入可回读的[文件描述符](https://ffmpeg.org/ffmpeg-protocols.html#fd)，支持索引位于文件尾部的 M4A。输入协议仅允许 `fd`，排除播放列表、URL 和外部资源。扫描不会跟随符号链接。`.ct` 直接复制，只检查长度与包对齐，请使用已知符合格式的文件。
+
+成品是 24 kHz 单声道 Opus，固定 48 kbit/s，每包 20 ms、120 字节。工具去掉 `OpusHead` 和 `OpusTags`，保留完整音频包。单文件至少一包，最多 2 147 483 647 字节。播放时长按包数乘以 20 ms 计算，保留编码器延迟和尾帧填充，可能比原始文件略长。参见 [RFC 7845 第 4 节](https://www.rfc-editor.org/rfc/rfc7845.html#section-4)。
+
+`/data/library.tsv` 为无表头 UTF-8 文件，每行依次写入裸包内容的 SHA-256 小写十六进制标识、一个制表符和标题。对应文件为 `/data/tracks/<标识>.ct`。增量缓存 `.scan-v1.json` 含相对文件名，请限制数据卷访问权限。不要把数据卷放入源目录。
+
+## 单文件手工导入
+
+需要手工准备一个定长文件时，在服务端项目根目录运行以下命令。需要 Python 3.10+ 和支持 libopus 的 FFmpeg。
+
+~~~sh
+python tools/prepare.py INPUT --title "第一章"
+~~~
+
+把 `INPUT` 换成本地文件路径。省略 `--title` 时取输入文件名主干。标题为 1 至 180 个 UTF-8 字节，禁止首尾空白及句点、保留设备名、控制与格式字符和 `< > : " / \ | ? *`。工具在 `./media` 内用硬链接发布新文件，拒绝同名覆盖，源文件不变。此单文件命令保留顺序管道输入，需要回读的文件请使用容器扫描。使用默认 Compose 配置时，将成品放入 `./audio` 再重扫。
 
 ## 自检
 
 ~~~sh
-python -m unittest discover -s tests -p test_prepare.py -v
+python3 tools/scan.py --source /source --data /data
+python3 -m unittest discover -s tests -p 'test_*.py' -v
 ~~~
 
-测试使用模拟字节和模拟子进程，覆盖拆包、错误输入、容量上限、发布失败清理及同名保护。真实转码和设备播放需单独验证。
+第一条是容器内的一次性扫描入口。第二条在源代码仓库运行测试，仅使用哑字节和模拟编码器。真实转码与设备播放需另行验证。

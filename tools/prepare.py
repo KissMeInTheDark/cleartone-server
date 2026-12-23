@@ -14,7 +14,7 @@ import unicodedata
 MAX_BYTES = 2_147_483_647
 PACKET_BYTES = 120
 
-# 输入由父进程打开，编码器只能读管道。排除播放列表和外部资源引用。
+# 仅传入父进程已打开的输入，禁止列表解封装器和外部协议。
 COMMAND = [
     "ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-xerror",
     "-protocol_whitelist", "pipe", "-format_whitelist", "wav,mp3,flac,ogg,aac,mov,mp4,m4a,3gp,3g2,mj2",
@@ -111,9 +111,15 @@ def extract(stream: BinaryIO, output: BinaryIO) -> int:
     return count
 
 
-def encode(source: BinaryIO, output: BinaryIO) -> int:
+def encode(source: BinaryIO, output: BinaryIO, *, scan: bool = False) -> int:
     """解析与转码并行进行，失败时终止子进程，禁止发布部分结果。"""
-    with subprocess.Popen(COMMAND, stdin=source, stdout=subprocess.PIPE) as process:
+    command = COMMAND.copy()
+    if scan:
+        # 仅允许读取传入的普通文件描述符，允许回读尾部索引，不把源路径交给编码器。
+        command[command.index("pipe")] = "fd"
+        command[command.index("pipe:0")] = "fd:"
+    with subprocess.Popen(command, stdin=source, stdout=subprocess.PIPE,
+                          stderr=subprocess.DEVNULL if scan else None) as process:
         try:
             count = extract(process.stdout, output)
             if process.wait() != 0:
