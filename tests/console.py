@@ -1,6 +1,7 @@
 """在隔离的单曲目测试服务上运行。会发送播放指令，禁止连接真实设备。"""
 
 import os
+import re
 from urllib.parse import parse_qs
 
 from playwright.sync_api import Page, expect, sync_playwright
@@ -37,12 +38,31 @@ def live_console(page: Page):
     with page.expect_response("**/api/state") as accepted:
         login(page)
     initial = accepted.value.json()
+    assert "x-cleartone-catalog" not in accepted.value.request.headers
+    version = initial["catalogVersion"]
+    assert re.fullmatch("[0-9a-f]{64}", version)
     assert not initial["online"] and initial["device"] is None and not initial["selected"]
     track, = initial["tracks"]
     volume = initial["volume"]
     check_width(page)
     expect(page.get_by_text("音箱离线", exact=True)).to_be_visible()
     expect(page.get_by_text("尚未收到设备回报", exact=True)).to_be_visible()
+
+    # 稳定轮询、切换语言和提交指令都不应重绘列表，只有选中行标记会发生变化。
+    page.evaluate("""
+        window.trackWrites = [];
+        new MutationObserver(changes => {
+            for (const change of changes) trackWrites.push(change.attributeName || change.type);
+        }).observe(document.querySelector("#tracks"),
+            {subtree: true, attributes: true, characterData: true, childList: true});
+    """)
+    poll = page.wait_for_event("response", predicate=lambda r: r.url.endswith("/api/state"))
+    assert poll.request.headers.get("x-cleartone-catalog") == version
+    assert poll.json()["catalogVersion"] == version and "tracks" not in poll.json()
+    button(page, "English").click()
+    expect(button(page, "Play " + track["title"])).to_be_visible()
+    button(page, "中文").click()
+    assert page.evaluate("trackWrites") == []
 
     def send(trigger, **params):
         """同时核实请求参数、服务回执和页面渲染。"""
@@ -53,6 +73,8 @@ def live_console(page: Page):
         assert response.request.method == "POST"
         assert parse_qs(response.request.post_data) == {k: [str(v)] for k, v in params.items()}
         result = response.json()
+        assert response.request.headers.get("x-cleartone-catalog") == version
+        assert result["catalogVersion"] == version and "tracks" not in result
         expect(page.locator("#generation")).to_have_text(f"#{result['generation']}")
         expect(page.get_by_role("slider")).to_be_enabled()
         return result
@@ -63,6 +85,7 @@ def live_console(page: Page):
         expect(page.locator("#scan-status")).to_contain_text("复用 1")
     result = send(button(page, "播放 " + track["title"]).click, action="play", track=track["id"])
     assert result["selected"] == track["id"] and result["playing"]
+    expect(button(page, "播放 " + track["title"])).to_have_attribute("aria-current", "true")
     expect(page.get_by_role("heading", name=track["title"], exact=True)).to_be_visible()
     assert not send(button(page, "暂停").click, action="pause")["playing"]
     assert send(button(page, "继续").click, action="resume")["playing"]
@@ -75,16 +98,60 @@ def live_console(page: Page):
         expect(slider).to_be_focused()
     assert not send(button(page, "停止").click, action="stop")["selected"]
     expect(button(page, "停止")).to_be_disabled()
+    assert page.evaluate("trackWrites") == ["aria-current", "aria-current"]
     assert page.evaluate("!localStorage.length && !sessionStorage.length")
     assert not page.locator("audio, video").count()
     button(page, "退出").click()
     expect(field).to_be_focused()
     expect(field).to_be_empty()
-    login(page)
+    with page.expect_response("**/api/state") as again:
+        login(page)
+    assert "x-cleartone-catalog" not in again.value.request.headers
+    assert again.value.json()["tracks"] == initial["tracks"]
     page.reload()
     expect(field).to_be_visible()
     expect(field).to_be_empty()
     expect(button(page, "退出")).to_be_hidden()
+
+
+def simulated_catalog(page: Page):
+    """验证曲目重排、控制回包换版、异常快照恢复和空曲库。"""
+    a = dict(id="a" * 64, title="A", durationMs=3000)
+    b = dict(id="b" * 64, title="B", durationMs=6000)
+    status = dict(catalogVersion="1" * 64, tracks=[a, b], selected=a["id"], playing=True,
+                  volume=5, generation=1, online=False, ageMs=-1, device=None)
+    page.route("**/api/*", lambda route: route.fulfill(json=status))
+    login(page)
+    expect(button(page, "播放 A")).to_have_attribute("aria-current", "true")
+    status.update(catalogVersion="2" * 64, tracks=[dict(b, title="B2"), a],
+                  selected=b["id"], generation=2)
+    with page.expect_response("**/api/control") as changed:
+        button(page, "播放 B").click()
+    assert changed.value.request.headers["x-cleartone-catalog"] == "1" * 64
+    expect(button(page, "播放 B2")).to_have_attribute("aria-current", "true")
+    expect(page.locator("#tracks [aria-current]")).to_have_count(1)
+    expect(page.locator("#name")).to_have_text("B2")
+
+    # 新版本若缺失曲目，不能覆盖已有列表或污染下一次请求头。
+    del status["tracks"]
+    status.update(catalogVersion="3" * 64, selected="", playing=False)
+    with page.expect_response("**/api/control") as broken:
+        button(page, "停止").click()
+    assert broken.value.request.headers["x-cleartone-catalog"] == "2" * 64
+    expect(page.get_by_role("alert")).to_contain_text("状态数据无效")
+    expect(button(page, "播放 B2")).to_have_attribute("aria-current", "true")
+    status.update(tracks=[])
+    with page.expect_response("**/api/state") as retry:
+        expect(page.get_by_text("暂无可播放的曲目。", exact=True)).to_be_visible()
+    assert retry.value.request.headers["x-cleartone-catalog"] == "2" * 64
+    expect(page.locator("#tracks button")).to_have_count(0)
+    expect(button(page, "播放")).to_be_disabled()
+    del status["tracks"]
+    with page.expect_response("**/api/control") as empty:
+        page.get_by_role("slider").press("ArrowRight")
+    assert empty.value.request.headers["x-cleartone-catalog"] == "3" * 64
+    expect(page.get_by_role("slider")).to_be_enabled()
+    expect(page.get_by_role("alert")).to_be_hidden()
 
 
 def simulated_mobile(page: Page):
@@ -131,7 +198,8 @@ def main():
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(channel=os.getenv("CT_CHANNEL") or None)
         try:
-            for test, width, scheme in [(live_console, 1280, "light"), (simulated_mobile, 320, "dark")]:
+            for test, width, scheme in [(live_console, 1280, "light"), (simulated_catalog, 960, "light"),
+                                        (simulated_mobile, 320, "dark")]:
                 context = browser.new_context(viewport={"width": width, "height": 840}, color_scheme=scheme)
                 try:
                     page = context.new_page()
