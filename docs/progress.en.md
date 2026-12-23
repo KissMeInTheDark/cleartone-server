@@ -1,0 +1,17 @@
+# Development status
+
+[简体中文](progress.md) · [Overview](../README.en.md)
+
+**0.1.0-dev · Phase 1**　Build, container startup and browser management have baseline verification. Hardware integration and listening tests remain open. Refer to Actions for each revision.
+
+| Area | Evidence | Boundary |
+| --- | --- | --- |
+| Build | Verified Wrapper, Java 25 JAR, Linux CI image build, Compose startup and health | No production deployment |
+| Media | Five simulated import groups cover split pages, invalid streams, limits, paths, existing titles and process failures | No audiobook encoding, decode or acoustic comparison |
+| Protocol | Real loopback HTTP tests cover roles, full-packet resume, invalid ranges, commands and late reports | Device reports are simulated |
+| Console | Desktop Chrome against a live JAR covers credentials, controls, keyboard gain and logout. Mobile simulation covers offline, errors, long names and language. CI uses Chromium against Compose | No physical phone or screen reader testing |
+| Integration | Commands, simulated reports and live dashboard exercised together | Real acoustics, long playback, outages and switching remain open |
+
+Run M1–M4, P1–P4 and L1 from the companion firmware's `docs/progress.md`. Record matching commits, generation, queued duration, retry and underrun changes, wake count and physical onset time. Check packet boundaries after deliberate outages. A stop reaches the speaker on the next successful sync. Offline devices cannot be stopped immediately.
+
+No stability, distance or echo attenuation claims are made without hardware measurements. This stage has no model calls, semantic commands, persistent bookmarks or OTA.
