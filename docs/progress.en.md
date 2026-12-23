@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | Build | Verified Wrapper, Java 25 JAR, Linux CI image build, Compose startup and health | No production deployment |
 | Media | Five simulated import groups cover split pages, invalid streams, limits, paths, existing titles and process failures | No audiobook encoding, decode or acoustic comparison |
-| Protocol | Real loopback HTTP tests cover roles, full-packet resume, invalid ranges, commands and late reports | Device reports are simulated |
+| Protocol | Real loopback HTTP tests cover roles, full-packet resume, invalid ranges, commands and late reports. Thirty mid-packet response closes and complete-packet resumes recovered all 3,072,000 fixture bytes in order | Device reports are simulated |
 | Console | Desktop Chrome against a live JAR covers credentials, controls, keyboard gain and logout. Mobile simulation covers offline, errors, long names and language. CI uses Chromium against Compose | No physical phone or screen reader testing |
 | Integration | Commands, simulated reports and live dashboard exercised together | Real acoustics, long playback, outages and switching remain open |
 

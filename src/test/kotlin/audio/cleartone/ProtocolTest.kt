@@ -31,10 +31,14 @@ class ProtocolTest {
     private val bytes = ByteArray(480) { it.toByte() }
     private val id = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes))
 
+    private val large = ByteArray(3_072_000) { (it * 31 + it / 120).toByte() }
+    private val largeId = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(large))
+
     /** 使用命令行覆盖外部配置，隔离开发者的密钥及曲库。 */
     @BeforeAll
     fun start(@TempDir root: Path) {
         Files.write(root.resolve("检查.ct"), bytes)
+        Files.write(root.resolve("断线.ct"), large)
         app = SpringApplicationBuilder(Application::class.java).run(
             "--server.port=0", "--server.address=127.0.0.1", "--CT_MEDIA=$root",
             "--CT_ADMIN_KEY=$admin", "--CT_DEVICE_KEY=$device"
@@ -89,6 +93,38 @@ class ProtocolTest {
         for (bad in listOf("bytes=1-", "bytes=480-", "bytes=-5", "bytes=0-3,5-")) {
             assertEquals(416, call(path, device, range = bad, tag = tag).statusCode())
         }
+    }
+
+    /** 连续 30 次在包中间关闭响应，验证服务端重复接受真实续传并且无重播、缺口。 */
+    @Test
+    fun repeatedMidPacketDisconnects() {
+        val path = "/api/media/$largeId"
+        val tag = "\"$largeId\""
+        val collected = java.io.ByteArrayOutputStream(large.size)
+        repeat(30) { round ->
+            val start = collected.size()
+            val req = HttpRequest.newBuilder(URI.create(base + path)).header("Authorization", "Bearer $device")
+            if (start > 0) req.header("Range", "bytes=$start-").header("If-Range", tag)
+            val stream = client.send(req.build(), HttpResponse.BodyHandlers.ofInputStream())
+            stream.body().use { input ->
+                assertEquals(if (start == 0) 200 else 206, stream.statusCode())
+                assertEquals(tag, stream.headers().firstValue("ETag").orElseThrow())
+                assertEquals((large.size - start).toLong(), stream.headers().firstValueAsLong("Content-Length").orElseThrow())
+                if (start > 0) {
+                    assertEquals("bytes $start-${large.lastIndex}/${large.size}",
+                        stream.headers().firstValue("Content-Range").orElseThrow())
+                }
+                val length = 120 * (30 + round) + 1 + 3 * round
+                val prefix = input.readNBytes(length)
+                assertEquals(length, prefix.size)
+                // 和设备一致，半包不进入续传游标，关闭连接后由下次请求重新获取。
+                collected.write(prefix, 0, prefix.size / 120 * 120)
+            }
+        }
+        val tail = call(path, device, range = "bytes=${collected.size()}-", tag = tag)
+        assertEquals(206, tail.statusCode())
+        collected.write(tail.body())
+        assertArrayEquals(large, collected.toByteArray())
     }
 
     /** 控制与设备的迟到报告交错时，停止仍然优先，暂停不改曲目标识。 */
