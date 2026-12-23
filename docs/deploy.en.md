@@ -4,9 +4,9 @@
 
 ## 1. Install
 
-Download `cleartone-server-VERSION-compose.zip` from **Releases**. It includes the tested executable JAR, Compose file, image recipe, tools and an empty `audio/` folder. GitHub's Source code downloads contain the development project. Compare the SHA-256 digest with `SHA256SUMS`.
+Download `cleartone-server-VERSION-compose.zip` from **Releases**. It includes Linux amd64 and arm64 executables selected by BuildKit, Compose file, image recipe, tools and an empty `audio/` folder. GitHub's Source code downloads contain the development project. Compare the SHA-256 digest with `SHA256SUMS`.
 
-The host needs Docker with Linux containers and Compose v2 supporting `up --wait`. The first build downloads the base image and packages. Java 25, Python, FFmpeg, libopus and the console are provided by the container. For air-gapped systems build the image on a connected host first.
+The host needs Docker with Linux containers and Compose v2 supporting `up --wait`. The first build downloads the base image and packages. The container provides the Go service with its embedded console. Python and FFmpeg with libopus run on demand for scans and conversion. For air-gapped systems build the image on a connected host first.
 
 Extract the folder and enter the directory containing `compose.yaml`. Configure an existing media location first if desired. Run the following. The second command displays private keys on your terminal.
 
@@ -76,6 +76,23 @@ Use `docker compose ps`, `docker compose logs --tail=100 server` and `docker com
 
 For startup errors check image access, ports, credentials and write permission on the data volume. For missing tracks check source access, storage and supported formats. For offline speakers check credentials, certificate trust, clock and network. For interruptions compare generation, elapsed time, retry and buffer counters with proxy response headers.
 
-## 5. Standalone JAR
+**Upgrading from 0.2.0 to 0.3.0**　Keep the existing project name, volume, credentials and audio mount. The index and prepared tracks use the same layout. With unchanged keys and address the speaker needs no flashing. If your old source used a relative `./audio`, set `CT_AUDIO_DIR` in the new `.env` to its original absolute path. In a fresh extraction after backups, run the following, keeping any custom `-p` argument consistent.
 
-With Java 25 and a directory of prepared `.ct` tracks, set `CT_MEDIA` and the two distinct credential environment variables. Run `java -jar cleartone.jar --server.address=127.0.0.1`. The JAR includes the console. It does not automatically load `.env` or ship FFmpeg. Use the Compose package for automatic conversion.
+~~~sh
+docker compose config --quiet
+docker compose up -d --build --wait
+docker compose exec server /app/cleartone-server --version
+~~~
+
+Expect `0.3.0`. Refresh the console, sign in again and check track count, scan reuse and device connectivity. Recreation briefly interrupts availability and clears playback targets.
+
+## 5. Standalone executable
+
+Verify the binary for your OS and architecture. Create `media/` containing prepared `.ct` tracks and set distinct random `CT_ADMIN_KEY` and `CT_DEVICE_KEY` in the environment as described above. The embedded console needs no separate web server. The standalone process reads environment variables directly. It does not load `.env`. On Linux x86-64 run the following. For ARM64 substitute `cleartone-linux-arm64`.
+
+~~~sh
+chmod +x ./cleartone-linux-amd64
+./cleartone-linux-amd64
+~~~
+
+On Windows use `.\cleartone-windows-amd64.exe` from PowerShell. The default bind is `127.0.0.1:8080`. Restart after changing `CT_BIND`, `CT_PORT` or `CT_MEDIA`. The latter defaults to `media/` in the working directory. Its top-level `.ct` files are indexed on startup. Restart for changes or use `CT_INDEX` with a matching atomically replaced scanner manifest. Leave `CT_MANAGED=1` to the container. Use Compose for automatic conversion of ordinary audio files.

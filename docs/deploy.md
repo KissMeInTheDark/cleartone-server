@@ -4,9 +4,9 @@
 
 ## 1. 下载和启动
 
-推荐从服务器仓库 **Releases** 下载 `cleartone-server-版本号-compose.zip`。它包含已经构建的 `cleartone.jar`、Compose、运行镜像配方、扫描工具和空的 `audio/`。GitHub 自动生成的 Source code 是源码。校验可在下载目录执行 `sha256sum -c SHA256SUMS --ignore-missing`，或用 PowerShell `Get-FileHash 文件名 -Algorithm SHA256` 对比发布页清单。
+推荐从服务器仓库 **Releases** 下载 `cleartone-server-版本号-compose.zip`。它包含 Linux `amd64` 和 `arm64` 两个 Go 程序、Compose、运行镜像配方、扫描工具和空的 `audio/`。BuildKit 自动选择镜像架构。GitHub 自动生成的 Source code 是源码。校验可在下载目录执行 `sha256sum -c SHA256SUMS --ignore-missing`，或用 PowerShell `Get-FileHash 文件名 -Algorithm SHA256` 对比发布页清单。
 
-**主机只需要可以运行 Linux 容器的 Docker 和 Compose v2**，支持 `up --wait`。首次构建需要从 Docker Hub 和 Ubuntu 软件源下载基础镜像和工具。Java 25、Python、FFmpeg、libopus 及页面均由容器提供，无需安装本地开发环境。离线主机需要预先在联网环境构建并转移镜像。
+**主机只需要可以运行 Linux 容器的 Docker 和 Compose v2**，支持 `up --wait`。首次构建需要从 Docker Hub 和 Ubuntu 软件源下载基础镜像和工具。容器已包含管理页、Python、FFmpeg 和 libopus。Go 服务常驻，扫描与转码工具按需运行。离线主机需要预先在联网环境构建并转移镜像。
 
 1. 解压到长期使用的目录，进入 `compose.yaml` 所在目录。需要时先按下节指定已有音乐目录。
 2. 运行以下命令。第二条会在自己的终端显示两把密钥，不要分享输出。
@@ -39,7 +39,7 @@ CT_AUDIO_DIR=/srv/audiobooks
 # CT_AUDIO_DIR=E:/Audiobooks
 ~~~
 
-- 挂载后，服务器就绪事件自动启动后台递归扫描。接受常见 MP3、M4A、AAC、WAV、FLAC、OGG、Opus 等文件，详细边界见[导入手册](import.md)。文件名决定标题，按相对路径排序，建议章节号补零。
+- 挂载后，服务开始监听时自动启动后台递归扫描。接受常见 MP3、M4A、AAC、WAV、FLAC、OGG、Opus 等文件，详细边界见[导入手册](import.md)。文件名决定标题，按相对路径排序，建议章节号补零。
 - `/source` 只读。原文件、目录名和时间戳不需要修改。转码文件保存在命名卷 `library` 中的 `/data/tracks/`，索引在 `/data/library.tsv`，增量缓存为 `/data/.scan-v1.json`。首次自动生成的密钥保存在同卷 `/data/credentials`。卷含私有数据，妥善保护。转码音频约 21.6 MB/小时，另外预留临时文件与历史成品空间。
 - **新增或修改曲目**后，点网页“重新扫描”，或运行 `docker compose exec server cleartone scan`。页面触发时显示任务摘要，命令行触发时在终端显示摘要。两种方式都无需重启。扫描完全结束才发布新列表，首次大库导入请等待。
 - **改变挂载或端口**后，执行 `docker compose up -d --force-recreate --wait`。重建后会自动扫描并复用未变化文件。服务重启会清除播放目标。
@@ -80,6 +80,16 @@ location / {
 
 解压新版本到独立目录，恢复私有配置，检查 `CT_AUDIO_DIR`，使用相同项目名执行 `docker compose up -d --build --wait`。不要覆盖原始媒体或把私密文件放进发布包。回退时使用备份版本及其匹配的数据卷，避免并行运行同名服务。
 
+**从 0.2.0 升级到 0.3.0**　保留原项目名、数据卷和两把密钥。新版读取相同的索引和成品，原音箱地址及密钥不变时无需重刷固件。如果原来使用相对目录 `./audio`，在新目录的 `.env` 中把 `CT_AUDIO_DIR` 指向原目录的绝对路径。只解压新包到新目录，避免误用旧 Dockerfile。确认备份后在新目录运行以下命令。使用过 `-p` 时，三条命令均传入相同的项目名。
+
+~~~sh
+docker compose config --quiet
+docker compose up -d --build --wait
+docker compose exec server /app/cleartone-server --version
+~~~
+
+最后一条应显示 `0.3.0`。刷新管理页并重新登录，检查曲目数、扫描复用数和设备在线状态。重建期间服务会短暂离线，重启后需要重新点播。
+
 ## 5. 常见问题
 
 | 现象 | 排查 |
@@ -89,6 +99,13 @@ location / {
 | 登录正常但设备离线 | 核对设备密钥、主机端口、DNS、时钟和证书。观察固件串口的 sync 状态 |
 | 暂停、断供或播放失败 | 核对上报时间、播放代号、音量、按键状态、缓存及重试。检查代理是否改变了音频传输头 |
 
-## 6. 单独使用 JAR
+## 6. 单独运行 Go 程序
 
-仅在已具备 Java 25 和已转码 `.ct` 文件时选择此方式。JAR 已内置 Web。设置 `CT_MEDIA` 指向包含定长包的目录，设置两把不同的环境密钥，然后执行 `java -jar cleartone.jar --server.address=127.0.0.1`。JAR 不读取 `.env`，也不自带 FFmpeg。需要自动扫描普通音频时请使用 Compose 包。
+下载与操作系统、架构匹配的程序，校验后放在本机。独立程序已内置管理页，使用系统环境变量，不自动读取 `.env`。先创建 `media/`，直接放入准备好的定长 `.ct` 文件。将 `CT_ADMIN_KEY`、`CT_DEVICE_KEY` 设为两把不同的随机密钥，格式见第 3 节。Linux x86-64 可按下方启动，ARM64 替换为 `cleartone-linux-arm64`。
+
+~~~sh
+chmod +x ./cleartone-linux-amd64
+./cleartone-linux-amd64
+~~~
+
+Windows PowerShell 在配置环境变量后运行 `.\cleartone-windows-amd64.exe`。默认地址为 `127.0.0.1:8080`，调整 `CT_BIND`、`CT_PORT` 后重启生效。`CT_MEDIA` 默认指向当前目录的 `media/`，启动时只读根目录的 `.ct` 文件，增删文件需重启。已有扫描器时可设置 `CT_INDEX` 指向配套清单，索引被原子替换后自动重载。`CT_MANAGED=1` 由容器管理。独立程序不包含转码工具，自动扫描普通音频请使用 Compose。

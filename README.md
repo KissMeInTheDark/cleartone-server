@@ -12,7 +12,7 @@
 
 ## 快速启动
 
-**只需安装 Docker 和 Compose v2。** 打开本仓库 **Releases**，下载 `cleartone-server-版本号-compose.zip` 并解压。它包含已构建的 JAR 和容器运行环境配方。首次启动需要联网拉取基础镜像和软件包，无需自行安装 Java、Python 或 FFmpeg。
+**只需安装 Docker 和 Compose v2。** 打开本仓库 **Releases**，下载 `cleartone-server-版本号-compose.zip` 并解压。它包含 Linux amd64、arm64 两种预编译程序和容器运行环境配方。首次启动需要联网拉取基础镜像和软件包，无需自行安装 Go、Python 或 FFmpeg。已有 0.2.0 部署请先看[升级与回退](docs/deploy.md)。
 
 在解压目录打开终端，执行以下两条命令。第二条只在你自己的终端显示密钥，请勿分享。
 
@@ -25,11 +25,11 @@ docker compose exec server cleartone keys
 2. 将本地音频放入 `audio/`，在网页点“重新扫描”。也可以在启动前通过 `.env` 中的 `CT_AUDIO_DIR` 指定现有的只读音频目录。启动后自动扫描，解析结果留在命名卷中。见[音频目录示例](docs/import.md)。
 3. 默认只绑定回环地址。按照[设备接入说明](docs/deploy.md)配置 HTTPS 或隔离局域网地址，在本机刷机包 `device.ini` 中填写服务地址和 `CT_DEVICE_KEY`，完成刷机。网页选曲后核对音箱实际回报。
 
-**自己生成资产**　支持 Fork 后在 Actions 运行，以及下载源码后用 Docker Buildx 本地输出。见[打包和发布指南](docs/build.md)。Releases 中的单独 `cleartone.jar` 已内置页面，适合已有 Java 和定长媒体包的开发者。
+**自己生成资产**　支持 Fork 后在 Actions 运行，以及下载源码后用 Docker Buildx 本地输出。见[打包和发布指南](docs/build.md)。Releases 也提供 Linux amd64、Linux arm64 和 Windows amd64 的单文件程序，内置管理页，适合已有定长媒体包的用户。
 
 ## 管理界面
 
-页面由 JAR 内置，支持中文和英文切换、键盘操作、窄屏布局和深色偏好。登录密钥只在页面内存中，刷新后重新输入。网页控制音箱，浏览器本机不会播放音频。
+首次登录获取完整曲库，后续轮询只更新状态。新增、移除、重命名曲目或顺序变化后，管理页自动接收新列表。稳定轮询和切歌复用已有曲目节点。页面支持中文和英文切换、键盘操作、窄屏布局和深色偏好。登录密钥只在页面内存中，刷新后重新输入。网页控制音箱，浏览器本机不会播放音频。
 
 ![控制台桌面预览，使用模拟设备指标](docs/desktop.png)
 
@@ -47,7 +47,7 @@ docker compose exec server cleartone keys
 
 ## 工程
 
-- 技术栈为 Kotlin、Spring Boot 4、Java 25、Gradle Wrapper 与原生 HTML/CSS/JS。服务端和页面一起构建。Docker Compose 默认部署单容器。所有构建依赖来自公共渠道。
+- 服务端采用 Go 标准库，内嵌原生 HTML/CSS/JS。Docker Compose 默认部署单容器，Python 和 FFmpeg 负责按需导入。单机 1000 首曲目测试中，常规负载末工作集为 13.3 MiB，见[资源实测与复现](docs/performance.md)。
 - 本地编译运行、配置、升级、回退、排查见[部署手册](docs/deploy.md)。CI 运行实际 HTTP 测试、导入测试、镜像构建、容器健康检查与浏览器操作。
 - [进度和实测边界](docs/progress.md) · [开发和贡献](CONTRIBUTING.md) · [安全与隐私](SECURITY.md) · [第三方组件](NOTICE.md)
 - **开发声明**　OpenAI Codex（GPT-6）负责整体协调、服务开发、集成、测试和文档。GPT-6.3 Astra（high）协作实现 Web、媒体处理和设备模块。开发使用的模型不参与运行。原创代码采用 [0BSD](LICENSE)。

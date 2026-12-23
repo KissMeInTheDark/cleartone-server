@@ -12,7 +12,7 @@ The device processes sound and wake words locally. The server delivers media and
 
 ## Quick start
 
-Only Docker with Linux containers and Compose v2 are required. In **Releases**, download and extract `cleartone-server-VERSION-compose.zip`. It includes the built JAR and a runtime image recipe. Initial startup downloads the base image and packages. No host installation of Java, Python or FFmpeg is necessary.
+Only Docker with Linux containers and Compose v2 are required. In **Releases**, download and extract `cleartone-server-VERSION-compose.zip`. It includes Linux amd64 and arm64 programs and a runtime image recipe. Initial startup downloads the base image and packages. No host installation of Go, Python or FFmpeg is necessary. See [upgrade and rollback](docs/deploy.en.md) before updating 0.2.0.
 
 Run these commands in the extracted directory. The second prints private keys on your terminal.
 
@@ -25,11 +25,11 @@ docker compose exec server cleartone keys
 2. Put local files in `audio/` and select **Rescan**. Alternatively set `CT_AUDIO_DIR` in `.env` before startup to use an existing read-only library. Automatic startup scanning stores results in a separate named volume. See [directory examples](docs/import.en.md).
 3. The default bind is loopback. Follow the [network guide](docs/deploy.en.md), then put the origin and only `CT_DEVICE_KEY` in your local firmware kit's `device.ini`. Flash and confirm reported playback.
 
-[Build your own assets](docs/build.en.md) from a fork with Actions or a source ZIP with Docker Buildx. Releases also provide the standalone `cleartone.jar` with the embedded console for Java users with prepared packets.
+[Build your own assets](docs/build.en.md) from a fork with Actions or a source ZIP with Docker Buildx. Releases also provide standalone Linux amd64, Linux arm64 and Windows amd64 binaries with an embedded console for prepared tracks.
 
 ## Management
 
-The built-in console supports Chinese and English, keyboard controls, narrow screens and dark mode. The key lives only in page memory. Reloading requires signing in again. Playback happens on the device.
+The console fetches the full catalog at login and when tracks, titles or order change. Regular polls and playback selection reuse existing rows. The console supports Chinese and English, keyboard controls, narrow screens and dark mode. The key lives only in page memory. Reloading requires signing in again. Playback happens on the device.
 
 ![Desktop console with simulated telemetry](docs/desktop.png)
 
@@ -47,7 +47,7 @@ A server restart clears the target and instructs the speaker to stop. Network re
 
 ## Engineering
 
-Kotlin, Spring Boot 4, Java 25, Gradle Wrapper and native HTML/CSS/JS build into a single executable JAR. Compose runs one container. Public dependencies only. CI covers real HTTP tests, import, image build, container health and browser controls.
+The Go standard library serves embedded HTML/CSS/JS. Compose runs one container with Python and FFmpeg for on-demand import. In the standalone 1,000-track test, the final working set was 13.3 MiB. See [measurements and reproduction](docs/performance.en.md). CI covers real HTTP tests, import, image build, container health and browser controls.
 
 [Build and deployment](docs/deploy.en.md) · [Progress and evidence](docs/progress.en.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Third-party software](NOTICE.md)
 

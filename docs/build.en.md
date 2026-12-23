@@ -1,47 +1,58 @@
-# Build a JAR, Compose ZIP and GitHub Release
+# Build, verify and publish
 
-[简体中文](build.md) · [Deployment](deploy.en.md) · [Overview](../README.en.md)
+[简体中文](build.md) · [Deployment](deploy.en.md) · [Measurements](performance.en.md) · [Workflow](../.github/workflows/ci.yml)
 
-## Assets
+## Choose a download
 
-- `cleartone-server-0.2.0-compose.zip` is recommended for Docker users. It contains a tested JAR, runtime Dockerfile, Compose file, settings template, scanner and manuals.
-- `cleartone.jar` is the standalone Java 25 web application. Automatic conversion of ordinary media uses the Compose environment.
-- `SHA256SUMS` covers both files. The Source code links contain the development project.
+For a normal installation, download `cleartone-server-0.3.0-compose.zip` and `SHA256SUMS` from the public **Releases** page. Public release assets require no GitHub login and have no Actions artifact retention period.
 
-## Build in your fork
+| Asset | Use |
+| --- | --- |
+| `cleartone-server-VERSION-compose.zip` | Linux containers. Includes both architectures, a runtime Dockerfile, sample configuration, import tools and bilingual instructions |
+| `cleartone-linux-amd64` | Linux x86-64 executable |
+| `cleartone-linux-arm64` | Linux ARM64 executable |
+| `cleartone-windows-amd64.exe` | Windows x86-64 executable |
+| `GO-LICENSE.txt` | Keep this Go license when redistributing binaries |
+| `SHA256SUMS` | Digests of the five files above |
 
-1. Choose **Fork → Create fork**. Review and enable Actions in your own repository.
-2. Optionally edit `VERSION`. Use a single three-part numeric value, e.g. `0.2.0`. Keep local settings, paths, keys and media out of Git.
-3. Push changes or open **Actions → Server, Compose & Release → Run workflow** and choose a branch.
-4. Verify the commit and test results. Download **Artifacts → cleartone-server** and extract the outer download to find all three assets. Extract the inner Compose ZIP to install. Sign-in is required and retention is 14 days. Branch pushes and manual runs only produce artifacts.
-5. Use a matching version tag for a Release in your own repository.
+Each executable contains the console. Choose Compose for automatic conversion. GitHub's **Source code** downloads are for building. Verify all downloads with `sha256sum -c SHA256SUMS`. For a subset use `sha256sum -c SHA256SUMS --ignore-missing` and check the expected file says OK. On Windows compare `Get-FileHash .\*-compose.zip -Algorithm SHA256` with the matching line from `Get-Content .\SHA256SUMS`.
 
-## Build from downloaded source with Docker
+## Build on your fork
 
-Choose **Code → Download ZIP** or download Source code from a release. Extract the folder and run from its root with Docker Buildx and Linux containers.
+1. Choose **Fork → Create fork**. Review and enable **Actions**. Choose **Server, Compose & Release → Run workflow** and select your branch. Branch pushes and PRs also run checks.
+2. Keep the three-part numeric `VERSION` or change it for your build. Commit source or console changes to your fork. Keep endpoints, keys, media and `.env` on the deployment host.
+3. Check the commit and results. Download **Artifacts → cleartone-server** and extract the outer archive to get all six files. Actions downloads require login and have a 14-day retention setting. Use tag publishing below for public distribution.
+
+## Build locally with Docker
+
+Extract a **Code → Download ZIP** or **Source code** archive. From the directory with the Dockerfile, run the following with Docker Buildx and internet access for images and packages.
 
 ~~~sh
 docker buildx build --target assets --output type=local,dest=dist .
 ~~~
 
-No local JDK, Python or Git is required. The first build downloads base images and public Gradle and Maven dependencies. Assets are written to `dist/`. For direct source deployment use `docker compose up -d --build --wait`.
+Use a clean `dist/` for each build. To run from source directly, use `docker compose up -d --build --wait` and follow the [deployment guide](deploy.en.md).
 
-## With developer tools
+## Native development
 
-Install Java 25 and Python 3.10+. The Gradle Wrapper includes the distribution checksum. Kotlin 2.4.21 and Spring Boot 4.2.0 are pinned.
+CI uses Go 1.27.5. The server uses only the standard library. Packaging and import tests need Python 3.10+. On Windows substitute `python` for `python3` if needed.
 
 ~~~sh
-./gradlew test bootJar
+go test -count=1 ./...
+go vet ./...
 python3 -m unittest discover -s tests -p 'test_*.py' -v
 python3 tools/package_release.py
-cd dist
-sha256sum -c SHA256SUMS
 ~~~
 
-On Windows use `.\gradlew.bat test bootJar` and `python tools/package_release.py`. Compare `Get-FileHash .\dist\cleartone.jar, .\dist\*-compose.zip -Algorithm SHA256` with `Get-Content .\dist\SHA256SUMS`. ZIP timestamps may vary. The JAR inside the deployment package must match the separate JAR in the same batch.
+On supported hosts run `go test -race -count=1 ./...`. For a native-only build use `go build -trimpath -buildvcs=false -o cleartone-server .` and add `.exe` on Windows. Check `--version`. The packager disables CGO, strips paths and VCS metadata and includes explicitly listed files. ZIP timestamps vary. Use checksums from the same build.
 
-## Publish
+## Publish a release
 
-Check Actions and the target commit first. Set a new `VERSION`, then push a matching unused tag. For example, for your own initial 0.2.0 release run `git tag v0.2.0` and `git push origin v0.2.0`.
+Review the tested commit, set an unused `VERSION` and push the commit. For example, if `VERSION` contains `0.3.0` and that tag is unused in your fork, run the following on the intended revision.
 
-Tag builds reject mismatched versions. A fresh installation from the ZIP validates read-only input, silent-file conversion, live indexing, persistent credentials and browser controls. The release job downloads the tested assets from the same run, verifies checksums and creates a Release using the GitHub-provided token. Only that job has repository write access. Organization policy must permit it. No personal token is needed. Use a new version for fixes.
+~~~sh
+git tag v0.3.0
+git push origin v0.3.0
+~~~
+
+Only a `v*` tag push can publish. CI checks the version, Go races, importer, both source and ZIP installations, silent audio conversion on a read-only mount, index and credential persistence and browser interaction. The release job verifies tag identity and checksums before uploading the same tested files with GitHub's automatic token. Normal tests are read-only. Allow contents write for the release job. Personal tokens are unnecessary. Use a new version for fixes and leave published tags in place.
