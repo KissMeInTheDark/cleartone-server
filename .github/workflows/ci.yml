@@ -1,0 +1,38 @@
+name: Server & console
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Test real HTTP and build executable JAR
+        run: ./gradlew --no-daemon test bootJar
+      - name: Test local media importer
+        run: python3 -m unittest discover -s tests -p 'test_*.py' -v
+      - name: Build and start isolated Compose service
+        run: |
+          python3 tools/setup.py
+          python3 -c "from pathlib import Path; Path('media/fixture.ct').write_bytes(bytes(9000))"
+          docker compose config --quiet
+          docker compose up -d --build --wait --wait-timeout 120
+      - name: Verify controls in desktop and mobile layouts
+        run: |
+          python3 -m venv .local/browser
+          .local/browser/bin/pip install playwright
+          .local/browser/bin/playwright install --with-deps chromium
+          set -a
+          . ./.env
+          set +a
+          CT_URL=http://127.0.0.1:8080 .local/browser/bin/python tests/console.py
+      - name: Shut down test service
+        if: always()
+        run: if test -f .env; then docker compose down; fi
