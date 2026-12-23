@@ -1,0 +1,256 @@
+"use strict";
+
+const $ = selector => document.querySelector(selector);
+const labels = document.querySelectorAll("[data-en]");
+labels.forEach(node => node.dataset.zh = node.textContent);
+let english = false;
+const t = (zh, en) => english ? en : zh;
+
+const states = {
+  idle: ["空闲", "Idle"], buffering: ["缓冲中", "Buffering"], playing: ["播放中", "Playing"],
+  paused: ["暂停", "Paused"], ended: ["已播完", "Ended"], error: ["出错", "Error"]
+};
+const errors = {
+  400: ["参数无效，请重新选择。", "Invalid request. Check your selection."],
+  401: ["请重新输入管理员密钥。", "Please re-enter the admin key."],
+  409: ["音箱状态已变化，请等待同步后重试。", "State changed. Wait for an update and try again."],
+  503: ["服务暂不可用，请稍后重试。", "Service unavailable. Try again later."],
+  timeout: ["请求超时，请检查连接。", "Request timed out. Check your connection."],
+  response: ["状态数据无效。", "Invalid speaker status."],
+  server: ["请求失败，请检查服务端。", "Request failed. Check the server."],
+  network: ["连接中断，请检查网络。", "Connection lost. Check your network."]
+};
+const metrics = {
+  state: ["播放状态", "Playback"], generation: ["播放代号", "Generation"], volume: ["音量", "Volume"],
+  playedMs: ["已播放", "Elapsed"], bufferedMs: ["已缓冲", "Buffered"], retries: ["重试次数", "Retries"],
+  underruns: ["播放断供次数", "Underruns"], listening: ["正在聆听", "Listening"],
+  wakes: ["唤醒次数", "Wake events"], clips: ["削波次数", "Clips"], error: ["错误码", "Error code"]
+};
+const levels = {
+  mic1: ["麦克风 1", "Mic 1"], mic2: ["麦克风 2", "Mic 2"],
+  ref: ["硬件回采", "Reference"], clean: ["处理后", "Processed"]
+};
+
+let key = "";
+let state = null;
+let currentRequest;
+let timer;
+let busy = false;
+let adjusting = false;
+let failure = "";
+let action = "";
+
+// 长曲目保留小时，未收到的播放时间不显示为零。
+function duration(ms) {
+  const seconds = Math.floor(ms / 1000);
+  const pad = n => String(n).padStart(2, "0");
+  const hours = Math.floor(seconds / 3600);
+  return (hours ? hours + ":" : "") + pad(Math.floor(seconds / 60) % 60) + ":" + pad(seconds % 60);
+}
+
+function element(tag, text) {
+  const node = document.createElement(tag);
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+// 轮询时保留曲目按钮和键盘焦点。曲名始终作为纯文本。
+function renderTracks() {
+  const list = $("#tracks");
+  $("#empty").hidden = state.tracks.length !== 0;
+  $("#count").textContent = state.tracks.length;
+  while (list.children.length > state.tracks.length) list.lastChild.remove();
+  state.tracks.forEach((track, index) => {
+    if (!list.children[index]) {
+      const item = element("li");
+      const button = element("button");
+      button.append(element("span"), element("span"));
+      button.lastChild.className = "duration";
+      button.onclick = () => control("play", {track: button.dataset.id});
+      item.append(button);
+      list.append(item);
+    }
+    const button = list.children[index].firstChild;
+    button.dataset.id = track.id;
+    button.firstChild.textContent = track.title;
+    button.lastChild.textContent = duration(track.durationMs);
+    button.setAttribute("aria-label", t("播放 ", "Play ") + track.title);
+    if (track.id === state.selected) button.setAttribute("aria-current", "true");
+    else button.removeAttribute("aria-current");
+    button.disabled = busy;
+  });
+}
+
+function renderReport(online) {
+  const d = state.device;
+  $("#online").classList.toggle("connected", online);
+  const status = failure ? t("连接异常", "Connection issue")
+    : online ? t("音箱在线", "Online") : t("音箱离线", "Offline");
+  if ($("#online").textContent !== status) $("#online").textContent = status;
+  const seconds = Math.floor(state.ageMs / 1000);
+  $("#age").textContent = !d || seconds < 0 ? t("尚未收到设备回报", "No device report yet")
+    : failure ? t("以下为断开前的数据", "Last known values")
+    : t("上次回报 · " + seconds + " 秒前", "Last report · " + seconds + " s ago");
+  const sync = d && d.generation !== state.generation
+    ? t("设备回报的播放代号与当前目标不一致。", "Playback generation differs from the target.") : "";
+  if ($("#sync").textContent !== sync) $("#sync").textContent = sync;
+  const values = d ? {
+    ...d, state: Object.hasOwn(states, d.state) ? t(...states[d.state]) : d.state,
+    volume: d.volume + " / 60", playedMs: duration(d.playedMs), bufferedMs: d.bufferedMs + " ms",
+    listening: d.listening ? t("是", "Yes") : t("否", "No"),
+    error: d.error === "none" ? t("无", "None") : d.error
+  } : {};
+  $("#metrics").replaceChildren();
+  for (const [id, label] of Object.entries(metrics)) {
+    $("#metrics").append(element("dt", t(...label)), element("dd", values[id] ?? "—"));
+  }
+  $("#levels").replaceChildren();
+  for (const [id, label] of Object.entries(levels)) {
+    const row = element("label", t(...label));
+    row.className = "level";
+    const meter = element("meter");
+    meter.max = 32768;
+    meter.value = d?.[id] ?? 0;
+    meter.hidden = !d;
+    row.append(d ? meter : element("span"), element("span", d?.[id] ?? "—"));
+    $("#levels").append(row);
+  }
+}
+
+function render() {
+  $("#login button").disabled = busy;
+  $("#login button span").textContent = !state && busy ? t("正在验证…", "Signing in…") : t("进入控制台", "Sign in");
+  $("#key").disabled = busy;
+  $("#loginError").textContent = !state && failure ? t(...errors[failure]) : "";
+  $("#error").textContent = state && failure ? t(...errors[failure]) : "";
+  if (!state) return;
+
+  const track = state.tracks.find(item => item.id === state.selected);
+  const online = state.online && !failure;
+  const replay = track && state.device?.generation === state.generation && ["ended", "error"].includes(state.device.state);
+  $("#generation").textContent = "#" + state.generation;
+  $("#target").textContent = !track ? t("停止", "Stopped") : state.playing ? t("播放", "Play") : t("暂停", "Pause");
+  $("#name").textContent = track?.title ?? state.tracks[0]?.title ?? t("暂无曲目", "No tracks");
+  action = !track || replay ? "play" : state.playing ? "pause" : "resume";
+  $("#symbol").setAttribute("d", action === "pause" ? "M5 4h5v16H5zM14 4h5v16h-5z" : "M6 3l15 9L6 21Z");
+  $("#toggle span").textContent = action === "pause" ? t("暂停", "Pause")
+    : action === "resume" ? t("继续", "Resume") : replay ? t("重播", "Replay") : t("播放", "Play");
+  $("#toggle").disabled = busy || !state.tracks.length;
+  $("#stop").disabled = busy || !state.selected;
+  $("#volume").disabled = busy;
+  if (!adjusting) $("#volume").value = state.volume;
+  $("#value").textContent = $("#volume").value + " / 60";
+
+  const note = busy ? t("正在提交…", "Sending…")
+    : failure ? t("显示上次同步状态，正在重新获取。", "Showing last known values. Reconnecting.")
+    : !online ? t("音箱离线，重新连接后将应用目标状态。", "Offline. The speaker will apply this target when it reconnects.")
+    : t("播放与音量为目标值，实际状态见设备诊断。", "Check device diagnostics for actual playback and volume.");
+  if ($("#notice").textContent !== note) $("#notice").textContent = note;
+  renderTracks();
+  renderReport(online);
+}
+
+function logout(reason = "") {
+  clearTimeout(timer);
+  currentRequest?.abort();
+  currentRequest = null;
+  key = "";
+  state = null;
+  busy = adjusting = false;
+  failure = reason;
+  $("#login").reset();
+  $("#key").value = "";
+  $("#key").setAttribute("aria-invalid", String(reason === 401));
+  $("#console").hidden = $("#logout").hidden = true;
+  $("#welcome").hidden = false;
+  $("#tracks").replaceChildren();
+  $("#name").textContent = "";
+  $("#metrics").replaceChildren();
+  $("#levels").replaceChildren();
+  render();
+  $("#key").focus();
+}
+
+// 指令优先于轮询。旧响应即使在注销、重新登录后才到达，也不能更新页面。
+async function request(body) {
+  clearTimeout(timer);
+  currentRequest?.abort();
+  const controller = new AbortController();
+  currentRequest = controller;
+  const timeout = setTimeout(() => controller.abort(), 8000);
+  const login = !state;
+  const trigger = document.activeElement;
+  busy = login || !!body;
+  if (busy) render();
+  try {
+    const response = await fetch(body ? "/api/control" : "/api/state", {
+      method: body ? "POST" : "GET", body, signal: controller.signal,
+      cache: "no-store", redirect: "error", headers: {Authorization: "Bearer " + key}
+    });
+    if (!response.ok) throw response.status in errors ? response.status : "server";
+    const result = await response.json();
+    if (currentRequest !== controller) return;
+    if (!Array.isArray(result?.tracks) || result.tracks.some(item => typeof item?.title !== "string") ||
+        typeof result.online !== "boolean" || typeof result.playing !== "boolean" ||
+        !Number.isInteger(result.generation) || !Number.isInteger(result.volume)) throw "response";
+    state = result;
+    failure = "";
+    if (login) {
+      $("#welcome").hidden = true;
+      $("#console").hidden = $("#logout").hidden = false;
+      $("#console h1").focus();
+    }
+  } catch (error) {
+    if (currentRequest !== controller) return;
+    failure = controller.signal.aborted ? "timeout" : error instanceof SyntaxError ? "response"
+      : Object.hasOwn(errors, error) ? error : "network";
+    if (login || failure === 401) logout(failure);
+  } finally {
+    clearTimeout(timeout);
+    if (currentRequest === controller) {
+      busy = false;
+      render();
+      // 提交期间禁用控件会丢失焦点。用户已主动离开时不抢回。
+      if (body && document.activeElement === document.body) {
+        (trigger.disabled ? $("#toggle") : trigger).focus({preventScroll: true});
+      }
+      timer = setTimeout(() => request(), 2000);
+    }
+  }
+}
+
+function control(command, params = {}) {
+  if (!busy && state) request(new URLSearchParams({action: command, ...params}));
+}
+
+$("#login").onsubmit = event => {
+  event.preventDefault();
+  if (busy) return;
+  key = $("#key").value;
+  $("#key").value = "";
+  $("#key").removeAttribute("aria-invalid");
+  failure = "";
+  request();
+};
+$("#logout").onclick = () => logout();
+window.addEventListener("pagehide", () => logout());
+$("#lang").onclick = () => {
+  english = !english;
+  document.documentElement.lang = english ? "en" : "zh-CN";
+  document.title = "ClearTone · " + t("音箱控制台", "Speaker console");
+  $("#lang").lang = english ? "zh-CN" : "en";
+  $("#lang span").textContent = t("English", "中文");
+  labels.forEach(node => node.textContent = english ? node.dataset.en : node.dataset.zh);
+  render();
+};
+$("#toggle").onclick = () => control(action, action === "play" ? {track: state.selected || state.tracks[0].id} : {});
+$("#stop").onclick = () => control("stop");
+$("#volume").oninput = event => {
+  adjusting = true;
+  $("#value").textContent = event.target.value + " / 60";
+};
+$("#volume").onchange = event => {
+  adjusting = false;
+  control("volume", {value: event.target.value});
+};
+$("#volume").onblur = () => { adjusting = false; };

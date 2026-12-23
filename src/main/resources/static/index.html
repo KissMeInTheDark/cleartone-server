@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ClearTone · 音箱控制台</title>
+  <link rel="icon" href="speaker.svg">
+  <link rel="stylesheet" href="style.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <svg viewBox="0 0 36 36" aria-hidden="true"><path d="M4 15v6m7-13v20m7-24v28m7-21v14m7-10v6"/></svg>
+      ClearTone
+    </div>
+    <button id="lang" lang="en">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg>
+      <span>English</span>
+    </button>
+    <button id="logout" hidden data-en="Sign out">退出</button>
+  </header>
+  <main>
+    <noscript>请启用 JavaScript。Please enable JavaScript.</noscript>
+    <section id="welcome">
+      <div class="hero"><img src="speaker.svg" alt=""></div>
+      <form id="login" autocomplete="off">
+        <h1 data-en="Speaker console">音箱控制台</h1>
+        <p data-en="Sign in to manage playback and check your speaker.">登录后可控制播放、查看音箱运行状态。</p>
+        <label for="key" data-en="Admin key">管理员密钥</label>
+        <input id="key" type="password" required autocomplete="off" aria-describedby="hint loginError">
+        <p id="hint" data-en="The key stays in memory only. Reloading signs you out.">密钥只保存在内存中，刷新后需重新输入。</p>
+        <p id="loginError" role="alert"></p>
+        <button class="primary">
+          <span data-en="Sign in">进入控制台</span>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg>
+        </button>
+      </form>
+    </section>
+    <div id="console" hidden>
+      <div class="heading">
+        <h1 tabindex="-1" data-en="Speaker console">音箱控制台</h1>
+        <span id="online" role="status"></span>
+      </div>
+      <p id="error" role="alert"></p>
+      <div class="layout">
+        <div>
+          <section id="player">
+            <div class="command">
+              <div><span data-en="Requested">目标状态</span> · <strong id="target"></strong> <small id="generation"></small></div>
+              <h2 id="name"></h2>
+              <div class="controls">
+                <button id="toggle" class="primary">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path id="symbol" fill="currentColor" stroke="none"/></svg>
+                  <span></span>
+                </button>
+                <button id="stop">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2" fill="currentColor" stroke="none"/></svg>
+                  <span data-en="Stop">停止</span>
+                </button>
+              </div>
+            </div>
+            <img src="speaker.svg" alt="">
+            <div class="volume">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3zM16 8q3 4 0 8m3-11q5 7 0 14"/></svg>
+              <label for="volume" data-en="Volume">音量</label>
+              <input id="volume" type="range" min="0" max="60">
+              <output for="volume" id="value"></output>
+            </div>
+          </section>
+          <p id="notice" role="status"></p>
+          <section id="library">
+            <h2><span data-en="Tracks">曲目</span> <small id="count"></small></h2>
+            <p id="empty" data-en="No tracks found.">暂无可播放的曲目。</p>
+            <ol id="tracks"></ol>
+            <p data-en="Import with tools/prepare.py, then restart the server to rescan.">使用 tools/prepare.py 导入曲目后，重启服务端重新扫描。</p>
+          </section>
+        </div>
+        <section id="report">
+          <h2><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h5l3-9 4 18 3-9h5"/></svg><span data-en="Device diagnostics">设备诊断</span></h2>
+          <p id="age"></p>
+          <p id="sync" role="status"></p>
+          <dl id="metrics"></dl>
+          <h3 data-en="Signal levels">信号电平</h3>
+          <div id="levels"></div>
+        </section>
+      </div>
+    </div>
+  </main>
+</body>
+</html>
