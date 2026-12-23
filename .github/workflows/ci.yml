@@ -15,23 +15,28 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-go@v6
         with:
-          distribution: temurin
-          java-version: '25'
-      - name: Verify version and build the executable JAR
+          go-version: '1.27.5'
+          cache: false
+      - name: Verify Go service, import tools and release assets
         run: |
           if [[ "$GITHUB_REF_TYPE" == tag ]]; then test "$GITHUB_REF_NAME" = "v$(cat VERSION)"; fi
-          ./gradlew --no-daemon test bootJar
+          test -z "$(gofmt -l *.go)"
+          go vet ./...
+          go test -race -count=1 ./...
           python3 -m unittest discover -s tests -p 'test_*.py' -v
           python3 tools/package_release.py
+          test "$(dist/cleartone-linux-amd64 --version)" = "$(cat VERSION)"
           (cd dist && sha256sum -c SHA256SUMS)
       - name: Install from the distribution ZIP only
         run: |
           mkdir -p .local/install
           unzip -q dist/*-compose.zip -d .local/install
           cd .local/install
-          cmp cleartone.jar ../../dist/cleartone.jar
+          cmp bin/cleartone-linux-amd64 ../../dist/cleartone-linux-amd64
+          cmp bin/cleartone-linux-arm64 ../../dist/cleartone-linux-arm64
+          cmp GO-LICENSE.txt ../../dist/GO-LICENSE.txt
           docker compose config --quiet
           docker compose up -d --build --wait --wait-timeout 120
       - name: Verify automatic setup, read-only import, rescan and persistence
@@ -52,7 +57,10 @@ jobs:
         with:
           name: cleartone-server
           path: |
-            dist/cleartone.jar
+            dist/cleartone-linux-amd64
+            dist/cleartone-linux-arm64
+            dist/cleartone-windows-amd64.exe
+            dist/GO-LICENSE.txt
             dist/*-compose.zip
             dist/SHA256SUMS
           if-no-files-found: error
@@ -69,6 +77,13 @@ jobs:
         run: |
           docker buildx build --target assets --output type=local,dest=dist .
           (cd dist && sha256sum -c SHA256SUMS)
+          test "$(dist/cleartone-linux-amd64 --version)" = "$(cat VERSION)"
+      - name: Start Compose from source with an empty read-only library
+        run: |
+          mkdir -p audio
+          docker compose up -d --build --wait --wait-timeout 120
+          test "$(curl -fsS http://127.0.0.1:8080/health)" = ok
+          docker compose down
   release:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     needs: [verify, source-assets]
@@ -87,7 +102,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           sha256sum -c SHA256SUMS
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$GITHUB_REF_NAME" --jq .sha)" = "$GITHUB_SHA"
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "ClearTone Server $GITHUB_REF_NAME" \
-            --notes '推荐下载 compose.zip 部署包，解压后执行 docker compose up -d --build --wait，再运行 docker compose exec server cleartone keys 查看本机密钥。单独 JAR 含管理页面。完整说明在压缩包和仓库 README 中。 / Download the Compose ZIP for a self-contained deployment. Extract it and follow README.en.md. The standalone JAR includes the web console. Verify SHA256SUMS before use.' \
-            cleartone.jar *-compose.zip SHA256SUMS
+            --notes '推荐下载 compose.zip 部署包，解压后执行 docker compose up -d --build --wait，再运行 docker compose exec server cleartone keys 查看本机密钥。Go 服务内置管理页，曲库未变时只更新状态。保留现有音箱协议。升级请沿用原 Compose 项目、数据卷和音源挂载，详见包内 README。 / Download the Compose ZIP, verify SHA256SUMS and follow README.en.md. The Go server includes the console, skips unchanged track lists and preserves the device protocol. Keep the existing Compose project, volume and source mount when upgrading.' \
+            cleartone-linux-amd64 cleartone-linux-arm64 cleartone-windows-amd64.exe GO-LICENSE.txt *-compose.zip SHA256SUMS
