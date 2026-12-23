@@ -137,6 +137,9 @@ def prepare(value: str, title: str | None) -> tuple[Path, int]:
         try:
             with temp:
                 count = encode(data, temp)
+            # 临时文件默认 0600。完成后允许同组的只读容器读取，不授予其他用户权限。
+            if os.name == "posix":
+                os.chmod(temp.name, 0o640)
             os.link(temp.name, target)
         finally:
             Path(temp.name).unlink(missing_ok=True)
