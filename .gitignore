@@ -29,6 +29,10 @@ media/
 dist/
 !.env.example
 *.jar
-!gradle/wrapper/gradle-wrapper.jar
+*.test
+*.exe
+/server
+/cleartone-server
+/cleartone-linux-*
 *.iml
 node_modules/

@@ -24,9 +24,11 @@ def keys():
     return values
 
 
-def request(key, path, form=None):
+def request(key, path, form=None, version=None):
     """访问已启动的临时进程。"""
     req = Request("http://127.0.0.1:8080/api/" + path, data=form, headers={"Authorization": "Bearer " + key})
+    if version:
+        req.add_header("X-ClearTone-Catalog", version)
     return urlopen(req, timeout=5).read()
 
 
@@ -49,7 +51,9 @@ def main():
     assert not list(source.iterdir())
     identity = keys()
     admin = identity["CT_ADMIN_KEY"]
-    assert not settled(admin)["tracks"]
+    empty = settled(admin)
+    assert not empty["tracks"]
+    assert "tracks" not in json.loads(request(admin, "state", version=empty["catalogVersion"]))
     # 静音零样本仅验证输入格式和转码，无用户媒体或设备参与。
     folder = source / "卷一"
     folder.mkdir()
@@ -61,6 +65,10 @@ def main():
     request(admin, "control", b"action=scan")
     result = settled(admin)
     assert result["scan"]["imported"] == 1, result["scan"]
+    version = result["catalogVersion"]
+    assert version != empty["catalogVersion"]
+    assert json.loads(request(admin, "state", version=empty["catalogVersion"]))["tracks"] == result["tracks"]
+    assert "tracks" not in json.loads(request(admin, "state", version=version))
     track, = result["tracks"]
     assert track["title"] == "卷一/第一章"
     body = request(identity["CT_DEVICE_KEY"], "media/" + track["id"])
@@ -72,6 +80,8 @@ def main():
     assert identity == keys()
     reloaded = settled(admin)
     assert reloaded["tracks"] == [track] and reloaded["scan"]["reused"] == 1
+    assert reloaded["catalogVersion"] == version
+    assert "tracks" not in json.loads(request(admin, "control", b"action=volume&value=0", version))
     assert original.read_bytes() == initial and set(source.rglob("*")) == {folder, original}
     print("Read-only input, FFmpeg, web rescan, range-ready media and persistent keys verified")
 

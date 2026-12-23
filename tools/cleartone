@@ -43,11 +43,12 @@ def scan(allow_empty=False):
 
 
 def start():
-    """原地启动 JVM，由应用就绪事件触发首次扫描。"""
+    """将当前进程替换为 Go 服务，成功监听容器端口后异步扫描。"""
     (DATA / "tracks").mkdir(exist_ok=True)
     environment = dict(os.environ, **read_keys(create=True))
     environment.update(CT_MEDIA="/data/tracks", CT_INDEX="/data/library.tsv", CT_MANAGED="1")
-    os.execvpe("java", ["java", "-XX:MaxRAMPercentage=65", "-jar", "/app/cleartone.jar"], environment)
+    environment.update(CT_BIND="0.0.0.0", CT_PORT="8080")
+    os.execve("/app/cleartone-server", ["/app/cleartone-server"], environment)
 
 
 def main():

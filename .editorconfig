@@ -8,5 +8,5 @@ indent_size = 4
 trim_trailing_whitespace = true
 [*.{yml,yaml}]
 indent_size = 2
-[*.bat]
-end_of_line = crlf
+[*.go]
+indent_style = tab

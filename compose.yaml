@@ -21,13 +21,13 @@ services:
         target: /data
     read_only: true
     tmpfs:
-      - /tmp:size=128m,mode=1777
+      - /tmp:size=32m,mode=1777
     cap_drop: [ALL]
     security_opt:
       - no-new-privileges:true
     healthcheck:
       test: ["CMD", "curl", "-fsS", "--max-time", "3", "http://127.0.0.1:8080/health"]
-      start_period: 30s
+      start_period: 10s
       interval: 10s
       timeout: 5s
       retries: 5
