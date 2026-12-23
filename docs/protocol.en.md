@@ -6,7 +6,9 @@ The console and service share an origin. Static console files and `GET /health` 
 
 ## Administration
 
-`GET /api/state` and successful `POST /api/control` return a JSON snapshot.
+`GET /api/state` and successful `POST /api/control` return a JSON snapshot. Its `catalogVersion` is a 64-character lowercase hex digest of ordered track IDs, durations and titles. Omit the header on first use and after signing in again. Send `X-ClearTone-Catalog: <cached version>` to either endpoint when a complete list is available.
+
+On a match, keep the local list and update device, scan and playback state. The response omits `tracks`. Missing or mismatched versions return all tracks, including `[]` to clear the list. This version is independent of the audio `ETag` and device sync. POST form bodies allow up to 4096 bytes. Duplicate fields return 400, oversized requests 413, and invalid content types 415.
 
 | Field | Meaning |
 | --- | --- |
