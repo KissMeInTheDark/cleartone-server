@@ -62,6 +62,13 @@ let busy = false;
 let adjusting = false;
 let failure = "";
 let action = "";
+let rows = new Map();
+
+// 曲目按钮共用动作名称，切换语言时只改这一处。
+const playLabel = element("span", "播放");
+playLabel.id = "play-label";
+playLabel.hidden = true;
+$("#library").append(playLabel);
 
 // 长曲目保留小时，未收到的播放时间不显示为零。
 function duration(ms) {
@@ -77,42 +84,67 @@ function element(tag, text) {
   return node;
 }
 
-// 轮询时保留曲目按钮和键盘焦点。曲名始终作为纯文本。
-function renderTracks() {
+// 先在离线节点中构建整个新曲库，校验失败时保留原来的列表和版本。
+function replaceTracks(tracks) {
+  if (!Array.isArray(tracks)) throw "response";
+  const next = new Map();
+  const list = document.createDocumentFragment();
+  for (const track of tracks) {
+    if (typeof track?.title !== "string" || !track.id || next.has(track.id)) throw "response";
+    const item = element("li");
+    const button = element("button");
+    const title = element("span", track.title);
+    title.id = "track-title-" + next.size;
+    const length = element("span", duration(track.durationMs));
+    length.className = "duration";
+    button.append(title, length);
+    button.setAttribute("aria-labelledby", playLabel.id + " " + title.id);
+    button.onclick = () => control("play", {track: track.id});
+    button.dataset.id = track.id;
+    item.append(button);
+    list.append(item);
+    next.set(track.id, {track, button});
+  }
+  const focused = document.activeElement?.dataset.id;
+  rows = next;
+  $("#tracks").replaceChildren(list);
+  $("#empty").hidden = rows.size !== 0;
+  $("#count").textContent = rows.size;
+  rows.get(focused)?.button.focus({preventScroll: true});
+}
+
+// 版本一致才复用列表。无版本的旧响应必须携带完整曲库。
+function acceptSnapshot(result) {
+  if (typeof result?.online !== "boolean" || typeof result.playing !== "boolean" ||
+      !Number.isInteger(result.generation) || !Number.isInteger(result.volume)) throw "response";
+  const version = result.catalogVersion;
+  if (version !== undefined && (typeof version !== "string" || !/^[0-9a-f]{64}$/.test(version))) throw "response";
+  if (version && version === state?.catalogVersion) {
+    result.tracks = state.tracks;
+  } else {
+    replaceTracks(result.tracks);
+  }
+  if (result.tracks !== state?.tracks || result.selected !== state?.selected) {
+    rows.get(state?.selected)?.button.removeAttribute("aria-current");
+    rows.get(result.selected)?.button.setAttribute("aria-current", "true");
+  }
+  state = result;
+}
+
+function renderScan() {
+  // 指令处理中统一暂停曲库交互，无需逐个禁用曲目按钮。
+  if ($("#library").inert !== busy) $("#library").inert = busy;
   const s = state.scan;
   const enabled = s && s.state !== "disabled";
   $("#scan").hidden = !enabled;
   $("#scan").disabled = busy || s?.state === "running" || s?.state === "pending";
-  const note = !enabled ? t("独立 JAR 模式。请导入定长包后重启。", "Standalone JAR. Restart after importing prepared tracks.")
+  const note = !enabled ? t("独立模式。请导入定长包后重启。", "Standalone mode. Restart after importing prepared tracks.")
     : s.state === "error" ? t("扫描失败，请检查音频目录权限或其他扫描任务。", "Scan failed. Check source permissions or other scan jobs.")
     : s.state === "protected" ? t("没有找到有效音频，已保留上次曲库。请检查挂载和格式。", "No valid media found. Previous library kept. Check the mount and format.")
     : s.state === "done" ? t(`新增或更新 ${s.imported} · 复用 ${s.reused} · 失败 ${s.failed} · 保留旧版 ${s.retained}`,
         `Imported ${s.imported} · Reused ${s.reused} · Failed ${s.failed} · Retained ${s.retained}`)
     : t("正在扫描并转换音频，完成后自动更新曲库…", "Scanning and converting audio. Tracks will refresh automatically…");
   if ($("#scan-status").textContent !== note) $("#scan-status").textContent = note;
-  const list = $("#tracks");
-  $("#empty").hidden = state.tracks.length !== 0;
-  $("#count").textContent = state.tracks.length;
-  while (list.children.length > state.tracks.length) list.lastChild.remove();
-  state.tracks.forEach((track, index) => {
-    if (!list.children[index]) {
-      const item = element("li");
-      const button = element("button");
-      button.append(element("span"), element("span"));
-      button.lastChild.className = "duration";
-      button.onclick = () => control("play", {track: button.dataset.id});
-      item.append(button);
-      list.append(item);
-    }
-    const button = list.children[index].firstChild;
-    button.dataset.id = track.id;
-    button.firstChild.textContent = track.title;
-    button.lastChild.textContent = duration(track.durationMs);
-    button.setAttribute("aria-label", t("播放 ", "Play ") + track.title);
-    if (track.id === state.selected) button.setAttribute("aria-current", "true");
-    else button.removeAttribute("aria-current");
-    button.disabled = busy;
-  });
 }
 
 function renderReport(online) {
@@ -159,7 +191,7 @@ function render() {
   $("#error").textContent = state && failure ? t(...errors[failure]) : "";
   if (!state) return;
 
-  const track = state.tracks.find(item => item.id === state.selected);
+  const track = rows.get(state.selected)?.track;
   const online = state.online && !failure;
   const replay = track && state.device?.generation === state.generation && ["ended", "error"].includes(state.device.state);
   $("#generation").textContent = "#" + state.generation;
@@ -180,7 +212,7 @@ function render() {
     : !online ? t("音箱离线，重新连接后将应用目标状态。", "Offline. The speaker will apply this target when it reconnects.")
     : playbackIssue(state.device) || t("播放与音量为目标值，实际状态见设备诊断。", "Check device diagnostics for actual playback and volume.");
   if ($("#notice").textContent !== note) $("#notice").textContent = note;
-  renderTracks();
+  renderScan();
   renderReport(online);
 }
 
@@ -190,6 +222,7 @@ function logout(reason = "") {
   currentRequest = null;
   key = "";
   state = null;
+  rows.clear();
   busy = adjusting = false;
   failure = reason;
   $("#login").reset();
@@ -217,17 +250,16 @@ async function request(body) {
   busy = login || !!body;
   if (busy) render();
   try {
+    const headers = {Authorization: "Bearer " + key};
+    if (state?.catalogVersion) headers["X-ClearTone-Catalog"] = state.catalogVersion;
     const response = await fetch(body ? "/api/control" : "/api/state", {
       method: body ? "POST" : "GET", body, signal: controller.signal,
-      cache: "no-store", redirect: "error", headers: {Authorization: "Bearer " + key}
+      cache: "no-store", redirect: "error", headers
     });
     if (!response.ok) throw response.status in errors ? response.status : "server";
     const result = await response.json();
     if (currentRequest !== controller) return;
-    if (!Array.isArray(result?.tracks) || result.tracks.some(item => typeof item?.title !== "string") ||
-        typeof result.online !== "boolean" || typeof result.playing !== "boolean" ||
-        !Number.isInteger(result.generation) || !Number.isInteger(result.volume)) throw "response";
-    state = result;
+    acceptSnapshot(result);
     failure = "";
     if (login) {
       $("#welcome").hidden = true;
@@ -246,7 +278,8 @@ async function request(body) {
       render();
       // 提交期间禁用控件会丢失焦点。用户已主动离开时不抢回。
       if (body && document.activeElement === document.body) {
-        (trigger.disabled ? $("#toggle") : trigger).focus({preventScroll: true});
+        const target = trigger.isConnected ? trigger : rows.get(trigger.dataset.id)?.button;
+        (!target || target.disabled ? $("#toggle") : target).focus({preventScroll: true});
       }
       timer = setTimeout(() => request(), 2000);
     }
@@ -275,6 +308,7 @@ $("#lang").onclick = () => {
   $("#lang").lang = english ? "zh-CN" : "en";
   $("#lang span").textContent = t("English", "中文");
   labels.forEach(node => node.textContent = english ? node.dataset.en : node.dataset.zh);
+  playLabel.textContent = t("播放", "Play");
   render();
 };
 $("#toggle").onclick = () => control(action, action === "play" ? {track: state.selected || state.tracks[0].id} : {});
