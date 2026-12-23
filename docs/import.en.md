@@ -15,7 +15,7 @@ audio/
     └── Chapter 1.mp3
 ~~~
 
-Compose mounts the source read-only at `/source`. All outputs and cache files go to the named volume at `/data`. The non-root container account must be able to traverse the source directories, read the files and write to the data volume. Use local storage and avoid network mounts or links to other directories.
+Compose mounts the source read-only at `/source`. All outputs and cache files go to the named volume at `/data`. The non-root container account must be able to traverse the source directories, read the files and write to the data volume. Set `CT_AUDIO_DIR` to a directory on the Docker host. URLs are unsupported. For external storage, mount it on the host before starting the container. The incremental scan relies on accurate file sizes and timestamps. Network storage has not been tested.
 
 The server scans recursively at startup. An empty source is valid on first use. After adding, changing or removing files, click Rescan in the web console or run this command without restarting the server.
 
