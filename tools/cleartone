@@ -1,0 +1,69 @@
+#!/usr/bin/python3
+"""容器入口与本地管理命令。设备与管理员密钥不出现在镜像和启动日志中。"""
+
+import argparse
+import os
+from pathlib import Path
+import re
+import secrets
+import subprocess
+import sys
+
+DATA = Path("/data")
+KEYS = ("CT_ADMIN_KEY", "CT_DEVICE_KEY")
+
+
+def read_keys(create=False):
+    """显式配置须成对提供，否则使用仅服务账户可读的数据卷密钥。"""
+    saved = DATA / "credentials"
+    values = [os.environ.get(key, "") for key in KEYS]
+    if not any(values):
+        if create and not saved.exists():
+            # 只在首次初始化生成。以独占方式发布，绝不覆盖已有身份。
+            draft = DATA / f".credentials-{secrets.token_hex(8)}"
+            try:
+                with os.fdopen(os.open(draft, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as stream:
+                    stream.write("".join(secrets.token_urlsafe(32) + "\n" for _ in KEYS))
+                os.link(draft, saved)
+            finally:
+                draft.unlink(missing_ok=True)
+        values = saved.read_text(encoding="ascii").splitlines()
+    if (len(values) != 2 or values[0] == values[1] or
+            not all(re.fullmatch("[A-Za-z0-9_-]{32,96}", item) for item in values)):
+        raise SystemExit("Provide two different valid keys or check the data volume")
+    return dict(zip(KEYS, values))
+
+
+def scan(allow_empty=False):
+    """扫描子进程不继承管理员或设备密钥。"""
+    command = [sys.executable, "-B", "/app/tools/scan.py", "--source", "/source", "--data", str(DATA)]
+    if allow_empty:
+        command.append("--allow-empty")
+    return subprocess.call(command, env={k: v for k, v in os.environ.items() if k not in KEYS})
+
+
+def start():
+    """原地启动 JVM，由应用就绪事件触发首次扫描。"""
+    (DATA / "tracks").mkdir(exist_ok=True)
+    environment = dict(os.environ, **read_keys(create=True))
+    environment.update(CT_MEDIA="/data/tracks", CT_INDEX="/data/library.tsv", CT_MANAGED="1")
+    os.execvpe("java", ["java", "-XX:MaxRAMPercentage=65", "-jar", "/app/cleartone.jar"], environment)
+
+
+def main():
+    """只有宿主机管理员主动执行 keys 才显示密钥。"""
+    parser = argparse.ArgumentParser()
+    parser.add_argument("action", choices=("start", "keys", "scan"))
+    parser.add_argument("--allow-empty", action="store_true")
+    args = parser.parse_args()
+    if args.action == "keys":
+        for name, value in read_keys().items():
+            print(f"{name}={value}")
+        return 0
+    if args.action == "scan":
+        return scan(args.allow_empty)
+    return start()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

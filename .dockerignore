@@ -1,4 +1,10 @@
 **
+!VERSION
+!.env.example
+!Dockerfile
+!compose.yaml
+!LICENSE
+!NOTICE.md
 !gradle/
 !gradle/wrapper/
 !gradle/wrapper/gradle-wrapper.jar
@@ -9,3 +15,11 @@
 !src/
 !src/main/
 !src/main/**
+!tools/
+!tools/prepare.py
+!tools/scan.py
+!tools/cleartone
+!tools/package_release.py
+!docs/
+!docs/deploy*.md
+!docs/import*.md

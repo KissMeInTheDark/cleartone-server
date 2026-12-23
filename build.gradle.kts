@@ -6,7 +6,7 @@ plugins {
 }
 
 group = "io.github.cleartone"
-version = "0.1.0-dev"
+version = file("VERSION").readText().trim()
 
 kotlin {
     jvmToolchain(25)

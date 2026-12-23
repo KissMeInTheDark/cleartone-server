@@ -4,20 +4,21 @@ services:
     build: .
     image: cleartone-server:local
     restart: unless-stopped
+    init: true
     user: "10001:${CT_MEDIA_GID:-10001}"
     ports:
       - "${CT_BIND:-127.0.0.1}:${CT_PORT:-8080}:8080"
     environment:
-      CT_MEDIA: /media
-      CT_ADMIN_KEY: ${CT_ADMIN_KEY:?Run python tools/setup.py}
-      CT_DEVICE_KEY: ${CT_DEVICE_KEY:?Run python tools/setup.py}
+      CT_ADMIN_KEY: ${CT_ADMIN_KEY:-}
+      CT_DEVICE_KEY: ${CT_DEVICE_KEY:-}
     volumes:
       - type: bind
-        source: ./media
-        target: /media
+        source: ${CT_AUDIO_DIR:-./audio}
+        target: /source
         read_only: true
-        bind:
-          create_host_path: false
+      - type: volume
+        source: library
+        target: /data
     read_only: true
     tmpfs:
       - /tmp:size=128m,mode=1777
@@ -34,3 +35,5 @@ services:
       options:
         max-size: "10m"
         max-file: "3"
+volumes:
+  library:

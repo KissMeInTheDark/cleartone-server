@@ -25,6 +25,9 @@ out/
 .gradle/
 .kotlin/
 media/
+/audio/
+dist/
+!.env.example
 *.jar
 !gradle/wrapper/gradle-wrapper.jar
 *.iml
