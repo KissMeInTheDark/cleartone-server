@@ -2,6 +2,8 @@
 
 [简体中文](progress.md) · [Overview](../README.en.md)
 
+**0.2.0 · Delivery and indexing**　Linux CI verified a deployment from the ZIP alone. The container generates persistent credentials and supports startup and web rescans. A silent WAV fixture exercised FFmpeg, read-only input, packet lengths, duration and digest. Container recreation reused the cached track and both keys. Import tests cover missing, corrupt, duplicate and linked inputs. See [build and release](build.en.md).
+
 **0.1.0-dev · Phase 1**　Build, container startup and browser management have baseline verification. Hardware integration and listening tests remain open. Refer to Actions for each revision.
 
 | Area | Evidence | Boundary |

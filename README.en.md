@@ -12,17 +12,20 @@ The device processes sound and wake words locally. The server delivers media and
 
 ## Quick start
 
-Install Docker Engine, Docker Compose v2 and Python 3.10+. From the repository root run the commands below. Use `python3` on systems that require it.
+Only Docker with Linux containers and Compose v2 are required. In **Releases**, download and extract `cleartone-server-VERSION-compose.zip`. It includes the built JAR and a runtime image recipe. Initial startup downloads the base image and packages. No host installation of Java, Python or FFmpeg is necessary.
+
+Run these commands in the extracted directory. The second prints private keys on your terminal.
 
 ~~~sh
-python tools/setup.py
 docker compose up -d --build --wait
-docker compose ps
+docker compose exec server cleartone keys
 ~~~
 
-1. Open the [local console](http://127.0.0.1:8080/) with `CT_ADMIN_KEY` from the new local `.env` file. Setup does not print or replace credentials. The server binds to loopback by default.
-2. Install FFmpeg with libopus. For a local file you are authorized to use, run `python tools/prepare.py "chapter.wav" --title "Chapter 1"` then `docker compose restart server` to refresh the library. An empty library is valid. See [import](docs/import.en.md).
-3. Configure a reachable HTTPS origin per the [deployment guide](docs/deploy.en.md), or opt into HTTP on an isolated test LAN. Set the origin, Wi-Fi and only `CT_DEVICE_KEY` in the firmware menu and flash the board. Select a track, then check the reported generation, online state and progress.
+1. On the host open the [console](http://127.0.0.1:8080/) with `CT_ADMIN_KEY`. Keys persist in a Docker volume.
+2. Put local files in `audio/` and select **Rescan**. Alternatively set `CT_AUDIO_DIR` in `.env` before startup to use an existing read-only library. Automatic startup scanning stores results in a separate named volume. See [directory examples](docs/import.en.md).
+3. The default bind is loopback. Follow the [network guide](docs/deploy.en.md), then put the origin and only `CT_DEVICE_KEY` in your local firmware kit's `device.ini`. Flash and confirm reported playback.
+
+[Build your own assets](docs/build.en.md) from a fork with Actions or a source ZIP with Docker Buildx. Releases also provide the standalone `cleartone.jar` with the embedded console for Java users with prepared packets.
 
 ## Management
 
@@ -34,7 +37,7 @@ The built-in console supports Chinese and English, keyboard controls, narrow scr
 
 | Area | Phase 1 |
 | --- | --- |
-| Library | Read-only `media/`, indexed at startup by content. Local import tool, no web uploads |
+| Library | Read-only `/source`, automatic import on startup, on-demand rescan and persistent results in `/data` |
 | Playback | Select, replay, pause, resume, stop, volume. Mono 24 kHz Opus, 48 kbit/s, fixed 20 ms packets with boundary-checked resume |
 | Diagnostics | Microphones, reference and processed levels, clipping, wakes, buffer, position, retries, underruns and errors. Only the last report is kept in memory |
 | Hardware | Waveshare ESP32-S3-AUDIO-Board v1.1 N16R8 with ES7210 and ES8311, using the companion firmware. Hardware acceptance is pending |

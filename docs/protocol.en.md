@@ -18,6 +18,8 @@ The console and service share an origin. Static console files and `GET /health` 
 
 `POST /api/control` takes one action per form. `action=play` requires `track` and starts a new generation from the beginning, even for the same ID. `pause` and `resume` preserve position, returning 409 without a selection. `stop` clears the target. `volume` requires an integer `value` in 0–60, initially 5. Zero mutes.
 
+`action=scan` starts a container-only background rescan. Duplicate requests are coalesced. Standalone mode returns 409. Snapshot `scan` contains state (disabled, pending, running, done, protected or error), imported, reused, failed and retained counts.
+
 Success acknowledges the target. Only the latest offline target survives. Check state after a timeout before repeating play. At EOF the device reports `ended`. Use play to replay. Local buttons affect device state independently.
 
 ## Device
@@ -49,4 +51,4 @@ Multiply complete queued packets by 120 to get N. Discard the last partial packe
 
 400 indicates invalid input, 401 wrong role or credentials, 404 unknown resource, 409 changed media or missing selection, 412 missing or stale validator, 416 invalid range. Firmware retries 408, 425, 429, 5xx and transient transport failures.
 
-Keep files immutable while running. Indexing computes content digests at startup. Reads check identity, modification time and size. Restart after replacing media.
+The scanner computes content digests and publishes an atomic index. The running server reloads changed indexes. Keep prepared files immutable. Reads check identity, time and size. Standalone mode indexes prepared tracks at startup.

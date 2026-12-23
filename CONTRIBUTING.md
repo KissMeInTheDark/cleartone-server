@@ -1,10 +1,9 @@
 # 参与开发 / Contributing
 
-请拆分可独立审查与回退的提交，说明原因、行为变化和实际验证结果。接口变更注明固件联动范围，更新两种语言的文档。不要提交 `.env`、`media/`、真实密钥、录音、部署地址或未脱敏日志。
+每次提交聚焦独立变更，说明目的、行为、证据和回退方法。涉及设备协议时注明双方版本并同步更新中英手册。请勿提交实际密钥、`.env`、用户媒体、数据卷、部署地址和未处理的日志。
 
-1. [部署手册](docs/deploy.md)列出了 Java、Python、Docker 版本与 JAR 测试命令。
-2. 对于管理页测试，使用隔离检出，执行 `python tools/setup.py`。确保没有真实设备连入，媒体目录只有一个测试文件。可用 `python -c "from pathlib import Path; Path('media/fixture.ct').write_bytes(bytes(9000))"` 创建普通测试字节。此文件不含可播放的示例内容。
-3. 按 [CI](.github/workflows/ci.yml) 启动 Compose，安装 Python Playwright 和 Chromium。仅传入测试用 `CT_ADMIN_KEY` 以及指向测试环境的 `CT_URL`，运行 `python tests/console.py`。测试会改变播放状态，结束后 `docker compose down`。
-4. 代码评审时核对设备认证、过期命令、微弱网络、停止语义和前端错误提示。故障报告只附匿名摘要。回退步骤见部署手册。
+- 参见[构建与发布](docs/build.md)以及[工作流](.github/workflows/ci.yml)。提交前运行 JVM 和 Python 测试。涉及容器时从全新 ZIP 验证只读挂载、重新扫描和重建后的复用。
+- 浏览器测试使用独立测试环境，只放一条测试曲目，不连接真实音箱，不能指向生产。配置 `CT_ADMIN_KEY` 与 `CT_URL` 后使用安装了 Chromium 的 Python Playwright 运行 `python tests/console.py`。操作会改变播放状态。用完关闭容器。
+- [部署指南](docs/deploy.md)介绍备份与回退。部署包清单、媒体索引格式或默认目录的调整应在变更说明中标明。
 
-Keep changes independently reversible. Include purpose, behavior, test outcomes, limitations and paired firmware revisions. Update both languages. Never commit secrets, private addresses, media or raw logs. Follow the [deployment guide](docs/deploy.en.md) for builds and [CI](.github/workflows/ci.yml) for Playwright. Use one disposable test track in an isolated checkout without devices. Set `CT_ADMIN_KEY` and `CT_URL` to the test environment. The test sends control commands. Stop Compose afterwards.
+Keep each commit independently reversible. Include test outcomes and rollback steps. Document matching firmware revisions and update both languages. Keep credentials, media, volumes and logs out of Git. Follow the [build guide](docs/build.en.md) and [CI](.github/workflows/ci.yml). Run browser checks only against a disposable, single-track setup without devices. Tests issue control commands. See [deployment](docs/deploy.en.md) for backups and rollback.

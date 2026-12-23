@@ -14,6 +14,7 @@
 | selected / playing / volume | 曲目 ID（空字符串为停止）、期望播放开关和期望音量 |
 | generation | 播放代号。点播、重播或停止时改变，暂停、继续与音量保持代号 |
 | ageMs / online | 最近报告距今毫秒数，未收到为 −1。五秒内收到过设备报告记为在线 |
+| scan | state 为 disabled、pending、running、done、protected 或 error。imported、reused、failed、retained 分别记录新增或更新、复用、失败和保留数 |
 | device | 最新设备报告，未收到时为 null。代号不匹配时可能是上一首的状态 |
 
 `POST /api/control` 每次处理一个操作，表单字段如下。
@@ -22,6 +23,7 @@
 | --- | --- | --- |
 | play | track 为曲目 ID | 从开头播放，重选同一首也会生成新代号 |
 | pause / resume | 无 | 保留当前位置。无曲目时返回 409，播放已经结束时请用 play |
+| scan | 无 | 仅容器启用，管理员触发异步重扫。重复触发不并发执行。独立模式返回 409 |
 | stop | 无 | 清空目标并作废旧代号 |
 | volume | value 为 0–60 的整数 | 0 静音，初始为 5。不改曲目位置 |
 
@@ -53,4 +55,4 @@ generation play volume transportRevision volumeRevision id
 - `GET /api/media/{id}` 首次返回 200、`Content-Length`、`ETag: "{id}"` 与连续的 120 字节 Opus 包。单包 20 ms，单声道，解码为 24 kHz。体积约 21.6 MB/小时。
 - 按完整入队包数乘以 120 计算 N。续传请求带 `Range: bytes=N-` 与原始 `If-Range`。只接受 206、相同 ETag、`Content-Range: bytes N-(末字节)/总长` 与准确的剩余长度。网络截断留下的半包丢弃。
 - 400 表示参数无效，401 表示密钥不匹配，404 表示未知资源，409 表示文件已变化或没有当前曲目，412 表示续传版本缺失或不一致，416 表示位置或范围形式错误。408、425、429、5xx 和临时传输故障由固件重试。
-- 只使用不可变媒体。服务端启动时计算摘要，读取前检查文件标识、时间和大小。不要在运行中原地改写媒体，替换后重启索引。
+- 扫描器按内容计算摘要并原子发布新索引。运行中的服务按索引变化刷新，读取前检查成品的标识、时间和大小。不要直接改写数据卷。独立 JAR 模式在启动时索引已准备的定长包。

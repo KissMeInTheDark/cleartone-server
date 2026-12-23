@@ -10,19 +10,22 @@
 
 音箱本地完成识别和回声处理，服务端负责媒体和控制。即使控制连接短暂中断，设备仍能消费已缓存的音频。服务端不接收原始麦克风录音，运行时不需要大模型、外部语音服务或数据库。
 
-## 三步启动
+## 快速启动
 
-先安装 Docker Engine 与 Docker Compose v2，以及 Python 3.10+。在仓库根目录执行，Linux 可将 `python` 换为 `python3`。
+**只需安装 Docker 和 Compose v2。** 打开本仓库 **Releases**，下载 `cleartone-server-版本号-compose.zip` 并解压。它包含已构建的 JAR 和容器运行环境配方。首次启动需要联网拉取基础镜像和软件包，无需自行安装 Java、Python 或 FFmpeg。
+
+在解压目录打开终端，执行以下两条命令。第二条只在你自己的终端显示密钥，请勿分享。
 
 ~~~sh
-python tools/setup.py
 docker compose up -d --build --wait
-docker compose ps
+docker compose exec server cleartone keys
 ~~~
 
-1. 在服务器本机打开 [管理页](http://127.0.0.1:8080/)，用新建的本地 `.env` 中的 `CT_ADMIN_KEY` 登录。脚本不会显示密钥，再次执行保留原配置。默认只监听回环地址。
-2. 在服务器上安装带 libopus 的 FFmpeg。准备有权使用的本地文件，运行 `python tools/prepare.py "chapter.wav" --title "第一章"`，再执行 `docker compose restart server` 重新索引。空曲库也能登录。详见[媒体导入](docs/import.md)。
-3. 按[部署手册](docs/deploy.md)设置可达的 HTTPS 入口，或在隔离测试网显式开启 HTTP。把源地址、Wi-Fi 和 `CT_DEVICE_KEY` 写入固件的 `menuconfig` 后烧录。不要把管理员密钥给设备。打开管理页选曲并核对在线状态、播放代号与实际进度。
+1. 在服务器本机打开 [管理页](http://127.0.0.1:8080/)，使用 `CT_ADMIN_KEY` 登录。首次自动生成的密钥保存在 Docker 数据卷。
+2. 将本地音频放入 `audio/`，在网页点“重新扫描”。也可以在启动前通过 `.env` 中的 `CT_AUDIO_DIR` 指定现有的只读音频目录。启动后自动扫描，解析结果留在命名卷中。见[音频目录示例](docs/import.md)。
+3. 默认只绑定回环地址。按照[设备接入说明](docs/deploy.md)配置 HTTPS 或隔离局域网地址，在本机刷机包 `device.ini` 中填写服务地址和 `CT_DEVICE_KEY`，完成刷机。网页选曲后核对音箱实际回报。
+
+**自己生成资产**　支持 Fork 后在 Actions 运行，以及下载源码后用 Docker Buildx 本地输出。见[打包和发布指南](docs/build.md)。Releases 中的单独 `cleartone.jar` 已内置页面，适合已有 Java 和定长媒体包的开发者。
 
 ## 管理界面
 
@@ -34,7 +37,7 @@ docker compose ps
 
 | 能力 | 第一期范围 |
 | --- | --- |
-| 曲库 | 只读挂载 `media/`，启动时按内容生成标识并去重，支持中文标题。以本地工具导入，页面没有上传接口 |
+| 曲库 | 只读挂载到 `/source`，启动自动转码并去重，支持中文和子目录。页面可重扫，转码和索引写入 `/data` 数据卷 |
 | 播放 | 单曲点播、同曲重播、暂停、继续、停止、调音量。24 kHz 单声道 Opus，48 kbit/s，20 ms 一包，按完整包续传 |
 | 诊断 | 双麦、回采与处理后电平，唤醒与削顶次数，接收余量、已播进度、重试、断供和错误码。最后一条报告仅保存在内存 |
 | 适配 | Waveshare ESP32-S3-AUDIO-Board v1.1 N16R8，ES7210 + ES8311，使用配套固件。其他硬件和量产稳定性尚待验证 |

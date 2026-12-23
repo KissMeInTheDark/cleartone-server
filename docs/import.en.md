@@ -17,7 +17,7 @@ audio/
 
 Compose mounts the source read-only at `/source`. All outputs and cache files go to the named volume at `/data`. The non-root container account must be able to traverse the source directories, read the files and write to the data volume. Use local storage and avoid network mounts or links to other directories.
 
-The server scans recursively at startup. An empty source is valid on first use. After adding, changing or removing files, run this command without restarting the server.
+The server scans recursively at startup. An empty source is valid on first use. After adding, changing or removing files, click Rescan in the web console or run this command without restarting the server.
 
 ~~~sh
 docker compose exec server cleartone scan
@@ -62,4 +62,4 @@ python3 tools/scan.py --source /source --data /data
 python3 -m unittest discover -s tests -p 'test_*.py' -v
 ~~~
 
-The first command runs one scan inside the container. The second runs tests in the source repository with dummy bytes and a mock encoder. Verify real conversion and device playback separately.
+The first command runs one scan inside the container. The second runs tests in the source repository with dummy bytes and a mock encoder. The Compose test uses a silent input to verify FFmpeg conversion. Physical playback still needs a device test.
