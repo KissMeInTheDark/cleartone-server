@@ -20,6 +20,29 @@ const errors = {
   server: ["请求失败，请检查服务端。", "Request failed. Check the server."],
   network: ["连接中断，请检查网络。", "Connection lost. Check your network."]
 };
+// 同时保留固件错误码和可执行的处理建议，只有当前代号的回报参与提示。
+function playbackIssue(device) {
+  if (!device || device.error === "none" || device.generation !== state.generation) return "";
+  switch (device.error) {
+    case "connect": case "headers": case "read": case "server_busy":
+      return t("音频传输暂时中断，设备会从缓存末尾重试。请检查网络与服务端。", "Stream interrupted. Retrying after the last buffered packet. Check the network and server.");
+    case "unauthorized":
+      return t("音频请求未获授权，请核对设备密钥和代理设置。", "Stream unauthorized. Check the device key and proxy.");
+    case "not_found":
+      return t("找不到曲目，请确认媒体目录并重新选择。", "Track missing. Check the media directory and select a track again.");
+    case "range": case "etag": case "length": case "redirect": case "http_status":
+      return t("媒体响应不符合续传要求，请检查文件版本、代理和响应头后重播。", "Unexpected media response. Check the file version, proxy and range headers before replaying.");
+    case "decode": case "decoder_reset":
+      return t("音频解码失败，请重新导入曲目后再试。", "Decode failed. Import the track again and retry.");
+    case "speaker":
+      return t("扬声器输出失败，请检查板型、供电和串口日志。", "Speaker output failed. Check board, power and serial logs.");
+    case "psram": case "output_task": case "fetch_task": case "decoder":
+      return t("播放器初始化失败，请检查 PSRAM 和任务内存后重启。", "Player initialization failed. Check PSRAM and task memory, then restart.");
+    default:
+      return t("请根据错误码查看串口日志。", "Check the error code in the serial log.");
+  }
+}
+
 const metrics = {
   state: ["播放状态", "Playback"], generation: ["播放代号", "Generation"], volume: ["音量", "Volume"],
   playedMs: ["已播放", "Elapsed"], bufferedMs: ["已缓冲", "Buffered"], retries: ["重试次数", "Retries"],
@@ -144,7 +167,7 @@ function render() {
   const note = busy ? t("正在提交…", "Sending…")
     : failure ? t("显示上次同步状态，正在重新获取。", "Showing last known values. Reconnecting.")
     : !online ? t("音箱离线，重新连接后将应用目标状态。", "Offline. The speaker will apply this target when it reconnects.")
-    : t("播放与音量为目标值，实际状态见设备诊断。", "Check device diagnostics for actual playback and volume.");
+    : playbackIssue(state.device) || t("播放与音量为目标值，实际状态见设备诊断。", "Check device diagnostics for actual playback and volume.");
   if ($("#notice").textContent !== note) $("#notice").textContent = note;
   renderTracks();
   renderReport(online);
