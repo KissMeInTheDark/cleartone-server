@@ -31,6 +31,16 @@ class ScanTest(unittest.TestCase):
         path.write_bytes(content)
         return path
 
+    @unittest.skipUnless(os.name == "nt", "Windows 的路径与文件句柄时间戳")
+    def test_windows_file_identity(self):
+        """创建时间与修改时间不同的同一文件也能命中缓存。"""
+        path = self.add("track.ct", bytes(range(120)))
+        os.utime(path, (100, 100))
+        with path.open("rb") as handle:
+            self.assertEqual(scan.stamp(path.lstat()), scan.stamp(os.fstat(handle.fileno())))
+        self.assertEqual(self.run_scan()["imported"], 1)
+        self.assertEqual(self.run_scan()["reused"], 1)
+
     def test_lifecycle(self):
         """同名不同目录、去重、增量复用、修改和删除。"""
         self.assertEqual(self.run_scan()["tracks"], 0)

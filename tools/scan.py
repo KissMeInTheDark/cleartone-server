@@ -73,7 +73,11 @@ def atomic_write(path: Path, text: str):
 
 def stamp(info: os.stat_result) -> list[int]:
     """比较文件身份、长度和纳秒时间戳，未改动的文件无需重新读取内容。"""
-    return [info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns]
+    # Windows 部分版本的 stat 和 fstat 对 ctime 含义不同，两者统一采用创建时间。
+    changed = info.st_ctime_ns
+    if os.name == "nt":
+        changed = getattr(info, "st_birthtime_ns", changed)
+    return [info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, changed]
 
 
 def valid_cache(entry, tracks: Path) -> bool:
