@@ -62,6 +62,7 @@ type control struct {
 	runScan  func() scanStatus
 	mu       sync.Mutex
 	target   target
+	changed  chan struct{}
 	report   *device
 	received time.Time
 	scan     scanStatus
@@ -103,6 +104,11 @@ func (c *control) respond(w http.ResponseWriter, r *http.Request, command url.Va
 			c.mu.Unlock()
 			w.WriteHeader(code)
 			return
+		}
+		// 同一目标的等待者共享通知，只有成功修改修订号才广播。
+		if c.changed != nil {
+			close(c.changed)
+			c.changed = nil
 		}
 	}
 	s := snapshot{target: c.target, Device: c.report, AgeMs: -1, Scan: c.scan}
@@ -257,9 +263,26 @@ func (c *control) syncDevice(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
+	wait := r.Header.Values("X-ClearTone-Wait")
 	c.mu.Lock()
 	c.report, c.received = d, time.Now()
 	t := c.target
+	// 版本比较和订阅与目标修改共用一把锁，避免漏掉刚到的命令。
+	if len(wait) == 1 && wait[0] == fmt.Sprintf("%d %d %d", t.Generation, t.transportRevision, t.volumeRevision) {
+		if c.changed == nil {
+			c.changed = make(chan struct{})
+		}
+		changed := c.changed
+		c.mu.Unlock()
+		select {
+		case <-r.Context().Done():
+			return
+		case <-changed:
+		case <-time.After(500 * time.Millisecond):
+		}
+		c.mu.Lock()
+		t = c.target
+	}
 	c.mu.Unlock()
 	play, id := 0, t.Selected
 	if t.Playing {

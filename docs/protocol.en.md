@@ -28,6 +28,10 @@ Success acknowledges the target. Only the latest offline target survives. Check 
 
 `POST /api/sync` runs about every 500 ms with up to four seconds of backoff. The media connection is independent. Required fields are listed below.
 
+Devices may send `X-ClearTone-Wait: <generation> <transportRevision> <volumeRevision>` using the last applied target. Use decimal integers separated by single spaces. Omit the header on the first sync. The server records the report and arrival time immediately. A single header matching all three current values allows the request to wait up to 500 ms. Stale, missing or repeated headers get the current target immediately.
+
+A successful play, stop, pause, resume or volume command wakes pending requests. The response uses the latest target after notification or timeout, so several changes can coalesce. Disconnecting cancels the wait. Heartbeat age starts at request arrival. The form and six-field response are unchanged for older devices.
+
 | Form fields | Values |
 | --- | --- |
 | generation, state, error | Applied generation, initially 0. One of idle, buffering, playing, paused, ended, error. Error identifier or none |
