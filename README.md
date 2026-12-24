@@ -4,6 +4,12 @@
 
 **为无屏网络音箱提供本地音频库、可续传的音频流和手机 / 桌面管理页。** 一套服务管理一台音箱。配套固件为同一 GitHub 账号下的 `cleartone-firmware`。第一阶段优先验证拾音、播放中唤醒、回声控制和播放连续性。
 
+## v0.4.0 · 更快响应播放指令
+
+配合 v0.4.0 固件，音箱在同步时可以等待新指令。点播、暂停、继续、停止或调音量后，服务端立即把最新目标发给正在等待的音箱。60 秒预取上限和拾音流程保持不变。
+
+单板静音对照中，两组各点播 50 次。从发出指令到电脑读到首次 I²S 写入日志，中位耗时从 648.5 ms 降至 360 ms。测试使用 v0.3.0 及两端仍标为 0.3.0 的本地候选版。实际出声时间和 v0.4.0 发布包上板表现尚待验证。见[延迟、资源与测试边界](docs/progress.md)。
+
 ## 为什么开发
 
 听书时最影响体验的常常是中断。网络停了几秒、音箱误以为有人叫它、或者切换曲目时上一首突然又响起来，单看网页按钮很难分辨原因。ClearTone 将设备上报的播放位置、缓冲余量、唤醒与重试计数放在一起，管理员可以核对每次操作是否到达音箱。
@@ -12,7 +18,9 @@
 
 ## 快速启动
 
-**只需安装 Docker 和 Compose v2。** 打开本仓库 **Releases**，下载 `cleartone-server-版本号-compose.zip` 并解压。它包含 Linux amd64、arm64 两种预编译程序和容器运行环境配方。首次启动需要联网拉取基础镜像和软件包，无需自行安装 Go、Python 或 FFmpeg。已有 0.2.0 部署请先看[升级与回退](docs/deploy.md)。
+**只需安装支持 Linux 容器的 Docker 和 Compose v2。** 在本仓库 **Releases → v0.4.0** 下载 `cleartone-server-0.4.0-compose.zip` 和 `SHA256SUMS`，按[下载校验说明](docs/build.md)核对后解压 ZIP。部署包包含 Linux amd64、arm64 两种预编译程序和容器运行环境配方。首次启动需要联网拉取基础镜像和软件包，无需自行安装 Go、Python 或 FFmpeg。
+
+**从 0.2.0 或 0.3.0 升级**　先按[升级与回退](docs/deploy.md)备份，沿用原 Compose 项目名、数据卷、密钥和音频目录。可先升级服务端，旧固件继续轮询。两端都升级后才支持等待新指令。使用反向代理时请转发可选请求头 `X-ClearTone-Wait`，为 `POST /api/sync` 的 500 ms 等待和网络传输留足读取超时。
 
 在解压目录打开终端，执行以下两条命令。第二条只在你自己的终端显示密钥，请勿分享。
 
@@ -47,7 +55,7 @@ docker compose exec server cleartone keys
 
 ## 工程
 
-- 服务端采用 Go 标准库，内嵌原生 HTML/CSS/JS。Docker Compose 默认部署单容器，Python 和 FFmpeg 负责按需导入。单机 1000 首曲目测试中，常规负载末工作集为 13.3 MiB，见[资源实测与复现](docs/performance.md)。
+- 服务端采用 Go 标准库，内嵌原生 HTML/CSS/JS。Docker Compose 默认部署单容器，Python 和 FFmpeg 负责按需导入。0.3.0 的单机 1000 首曲目测试中，常规负载末工作集为 13.3 MiB，见[资源实测与复现](docs/performance.md)。
 - 本地编译运行、配置、升级、回退、排查见[部署手册](docs/deploy.md)。CI 运行实际 HTTP 测试、导入测试、镜像构建、容器健康检查与浏览器操作。
 - [进度和实测边界](docs/progress.md) · [开发和贡献](CONTRIBUTING.md) · [安全与隐私](SECURITY.md) · [第三方组件](NOTICE.md)
 - **开发声明**　OpenAI Codex（GPT-6）负责整体协调、服务开发、集成、测试和文档。GPT-6.3 Astra（high）协作实现 Web、媒体处理和设备模块。开发使用的模型不参与运行。原创代码采用 [0BSD](LICENSE)。

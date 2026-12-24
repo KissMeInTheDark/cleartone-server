@@ -4,7 +4,7 @@
 
 ## Choose a download
 
-For a normal installation, download `cleartone-server-0.3.0-compose.zip` and `SHA256SUMS` from the public **Releases** page. Public release assets require no GitHub login and have no Actions artifact retention period.
+For a normal installation, download `cleartone-server-0.4.0-compose.zip` and `SHA256SUMS` from the public **Releases** page. Public release assets require no GitHub login and have no Actions artifact retention period.
 
 | Asset | Use |
 | --- | --- |
@@ -48,11 +48,11 @@ On supported hosts run `go test -race -count=1 ./...`. For a native-only build u
 
 ## Publish a release
 
-Review the tested commit, set an unused `VERSION` and push the commit. For example, if `VERSION` contains `0.3.0` and that tag is unused in your fork, run the following on the intended revision.
+Review the tested commit, set an unused `VERSION` and push the commit. For example, if `VERSION` contains `0.4.0` and that tag is unused in your fork, run the following on the intended revision.
 
 ~~~sh
-git tag v0.3.0
-git push origin v0.3.0
+git tag v0.4.0
+git push origin v0.4.0
 ~~~
 
 Only a `v*` tag push can publish. CI checks the version, Go races, importer, both source and ZIP installations, silent audio conversion on a read-only mount, index and credential persistence and browser interaction. The release job verifies tag identity and checksums before uploading the same tested files with GitHub's automatic token. Normal tests are read-only. Allow contents write for the release job. Personal tokens are unnecessary. Use a new version for fixes and leave published tags in place.

@@ -76,7 +76,7 @@ Use `docker compose ps`, `docker compose logs --tail=100 server` and `docker com
 
 For startup errors check image access, ports, credentials and write permission on the data volume. For missing tracks check source access, storage and supported formats. For offline speakers check credentials, certificate trust, clock and network. For interruptions compare generation, elapsed time, retry and buffer counters with proxy response headers.
 
-**Upgrading from 0.2.0 to 0.3.0**　Keep the existing project name, volume, credentials and audio mount. The index and prepared tracks use the same layout. With unchanged keys and address the speaker needs no flashing. If your old source used a relative `./audio`, set `CT_AUDIO_DIR` in the new `.env` to its original absolute path. In a fresh extraction after backups, run the following, keeping any custom `-p` argument consistent.
+**Upgrading from 0.2.0 or 0.3.0 to 0.4.0**　Keep the existing project name, volume, credentials and audio mount. The index and prepared tracks use the same layout. Older firmware can keep polling when the address and keys stay the same. Update both ends to v0.4.0 for immediate command delivery. Forward the optional `X-ClearTone-Wait` header on `POST /api/sync` through any reverse proxy. Allow more than 500 ms for the response, including extra time for network delays. If your old source used a relative `./audio`, set `CT_AUDIO_DIR` in the new `.env` to its original absolute path. In a fresh extraction after backups, run the following, keeping any custom `-p` argument consistent.
 
 ~~~sh
 docker compose config --quiet
@@ -84,7 +84,7 @@ docker compose up -d --build --wait
 docker compose exec server /app/cleartone-server --version
 ~~~
 
-Expect `0.3.0`. Refresh the console, sign in again and check track count, scan reuse and device connectivity. Recreation briefly interrupts availability and clears playback targets.
+Expect `0.4.0`. Refresh the console, sign in again and check track count, scan reuse and device connectivity. Recreation briefly interrupts availability and clears playback targets.
 
 ## 5. Standalone executable
 

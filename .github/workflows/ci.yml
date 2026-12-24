@@ -105,5 +105,21 @@ jobs:
           test "$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$GITHUB_REF_NAME" --jq .sha)" = "$GITHUB_SHA"
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "ClearTone Server $GITHUB_REF_NAME" \
-            --notes '推荐下载 compose.zip 部署包，解压后执行 docker compose up -d --build --wait，再运行 docker compose exec server cleartone keys 查看本机密钥。Go 服务内置管理页，曲库未变时只更新状态。保留现有音箱协议。升级请沿用原 Compose 项目、数据卷和音源挂载，详见包内 README。 / Download the Compose ZIP, verify SHA256SUMS and follow README.en.md. The Go server includes the console, skips unchanged track lists and preserves the device protocol. Keep the existing Compose project, volume and source mount when upgrading.' \
-            cleartone-linux-amd64 cleartone-linux-arm64 cleartone-windows-amd64.exe GO-LICENSE.txt *-compose.zip SHA256SUMS
+            --notes-file - \
+            cleartone-linux-amd64 cleartone-linux-arm64 cleartone-windows-amd64.exe GO-LICENSE.txt *-compose.zip SHA256SUMS <<'NOTES'
+          ## 简体中文
+
+          首选下载以 `-compose.zip` 结尾的部署包和 `SHA256SUMS`。校验并解压后，在该目录运行 `docker compose up -d --build --wait`。首次使用时在本机运行 `docker compose exec server cleartone keys` 查看密钥，勿公开。
+
+          新版使用原同步连接即时通知固件，保留旧版客户端轮询。先升级服务端，再更新到 v0.4.0 固件。若使用反向代理，请转发 `X-ClearTone-Wait`。升级前备份，保留原 Compose 项目名、数据卷、音源挂载和密钥。详见包内 README。
+
+          两组各 50 次静音点播，候选版指令送达中位数从 281.5 ms 降至 46.5 ms。见[实测与限制](${{ github.server_url }}/${{ github.repository }}/blob/${{ github.sha }}/docs/progress.md)。
+
+          ## English
+
+          Download the `-compose.zip` archive and `SHA256SUMS`. Verify, extract and run `docker compose up -d --build --wait`. For a new setup run `docker compose exec server cleartone keys` locally and keep the keys private.
+
+          The existing sync connection now delivers commands as they change. Older clients can still poll. Upgrade the server first, then install v0.4.0 firmware. Forward `X-ClearTone-Wait` through reverse proxies. Back up the deployment and preserve the Compose project name, volume, source mount and keys. See the bundled README.
+
+          Across 50 silent starts per build, median command delivery fell from 281.5 ms to 46.5 ms on the candidate. See [measurements and limitations](${{ github.server_url }}/${{ github.repository }}/blob/${{ github.sha }}/docs/progress.en.md).
+          NOTES
